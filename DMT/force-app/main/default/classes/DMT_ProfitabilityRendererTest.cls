@@ -308,6 +308,63 @@ public with sharing class DMT_ProfitabilityRendererTest {
         Assert.isTrue(result.contains('data-dmt-table-block="regulatory"'), 'Table hooks expected: ' + result.left(300));
     }
 
+    // CIBGLOBALD-5145 - Expected Loss amounts between NetIncome and RWA in the Regulatory Capital (expectedLossReg) and
+    // Economic Capital (expectedLoss) tables, no Expected Loss in bps in Summary, in the Profitability renderer
+    // (modal, PDF, view) and in the Profitability Summaries renderer.
+    @isTest
+    static void testExpectedLossAmountsInCapitalTables() {
+        Opportunity opp = [
+            SELECT Id, RecordTypeId, Name, DMT_CurrencyText__c, DMT_DATE_Initial_Date__c, DMT_DATE_Maturity_Date__c,
+                   (SELECT Id FROM OpportunityLineItems)
+            FROM Opportunity
+            WITH SYSTEM_MODE
+            LIMIT 1
+        ];
+        DMT_ViewController.LineDataWrapper data = new DMT_ViewController.LineDataWrapper();
+        data.recordTypeId = opp.RecordTypeId;
+        data.opportunity = opp;
+        data.currencyIsoCode = 'EUR';
+        data.isImg64 = false;
+        data.featuresList = new List<Map<String, Object>>{
+            new Map<String, Object>{ 'profitability' => new Map<String, Object>{
+                'results' => new List<Object>{ new Map<String, Object>{
+                    'rorc' => 0.12, 'expectedLossPbs' => 3, 'bdiReg' => 10160840.38, 'regulatoryApr' => 11666075.76,
+                    'bdiEco' => 10069185.67, 'economicApr' => 19534318.72,
+                    DMT_OppProfitabilityRenderer.EXPECTED_LOSS_REG_KEY => 23400,
+                    DMT_OppProfitabilityRenderer.EXPECTED_LOSS_ECO_KEY => 34500
+                } }
+            } }
+        };
+
+        Test.startTest();
+        String profitabilityHtml = new DMT_ProfitabilityRenderer().renderHtml(data);
+        String summariesHtml = new DMT_OppProfitabilitySummariesRenderer().renderHtml(data);
+        Test.stopTest();
+
+        for (String html : new List<String>{ profitabilityHtml, summariesHtml }) {
+            Assert.isFalse(html.contains('Expected Loss</strong>'), 'No Expected Loss column in Summary: ' + html.left(300));
+            Assert.isFalse(html.contains('3 bps'), 'Expected Loss in bps is not shown');
+            assertHeaderBetween(html, 'NetIncome Reg', 'Expected Loss reg', 'RWA reg');
+            assertHeaderBetween(html, 'NetIncome Eco', 'Expected Loss eco', 'RWA eco');
+        }
+        Assert.isTrue(profitabilityHtml.contains('23.400,00') && profitabilityHtml.contains('34.500,00'),
+            'Expected Loss amounts with es-ES format: ' + profitabilityHtml.left(300));
+        for (Decimal amount : new List<Decimal>{ 23400.00, 34500.00 }) {
+            String summariesAmount = DMT_FormattingUtils.formatCurrencyAmount(amount.setScale(2), '');
+            Assert.isTrue(summariesHtml.contains(summariesAmount), 'Expected Loss amount in the Summaries renderer: ' + summariesAmount);
+        }
+    }
+
+    // CIBGLOBALD-5145 - Header 'middle' comes right after header 'before' and right before header 'after'.
+    private static void assertHeaderBetween(String html, String before, String middle, String after) {
+        Integer beforeIndex = html.indexOf(before + '</strong>');
+        Integer middleIndex = html.indexOf(middle + '</strong>');
+        Integer afterIndex = html.indexOf(after + '</strong>');
+        Assert.isTrue(beforeIndex > -1 && beforeIndex < middleIndex && middleIndex < afterIndex,
+            middle + ' must be between ' + before + ' and ' + after + ': ' + html.left(300));
+        Assert.isFalse(html.substring(beforeIndex, afterIndex).countMatches('<strong>') > 2, 'No other column between them');
+    }
+
     // CIBGLOBALD-5023 - both profitability delegators are tracked, so their names are frozen in the task snapshot,
     // and compare no field (the reopen comes from DMT_Always_Reopen__c).
     @isTest

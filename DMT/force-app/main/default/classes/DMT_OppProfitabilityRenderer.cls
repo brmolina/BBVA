@@ -5,6 +5,11 @@ public without sharing class DMT_OppProfitabilityRenderer implements DMT_ViewRen
     // ID cells break anywhere so long Salesforce Ids do not overlap the next column in the PDF.
     private static final String ID_CELL_STYLE = 'border-bottom: 1px solid #ccc; word-wrap:break-word; word-break:break-all; font-size: 6px';
     private static final String EMPTY_VALUE = '—';
+    // CIBGLOBALD-5145 - Result attributes with the Expected Loss amounts, in the operation currency (profitability service
+    // response saved in Passport__c.DMT_Passport_Save__c, profitability.results): regulatory for the Regulatory Capital
+    // table, economic for the Economic Capital table. Also read by DMT_OppProfitabilitySummariesRenderer.
+    public static final String EXPECTED_LOSS_REG_KEY = 'expectedLossReg';
+    public static final String EXPECTED_LOSS_ECO_KEY = 'expectedLossEco';
 
     /**
      * CIBGLOBALD-4713 - One table row, with the same data, deduplication, order and formats as the former
@@ -68,8 +73,8 @@ public without sharing class DMT_OppProfitabilityRenderer implements DMT_ViewRen
                 + '<table class="style-table" style="width:100%; border-collapse: collapse; table-layout:fixed; word-break:break-word;">'
                 + renderHeaderRow(new List<String>{
                     'ID', 'Initial Date', 'Maturity Date', 'Average Life', 'Tenor', 'Allin Drawn', 'Allin Undrawn',
-                    'Spread Drawn', 'Spread Undrawn', 'Fees Drawn', 'Fees Undrawn', 'FC Drawn', 'FC Undrawn',
-                    'Country Risk Drawn', 'Country Risk Undrawn', 'Expected Loss', 'Tax Rate', 'FD', 'Incomes 12 months'
+                    'Spread Drawn', 'Spread Undrawn', 'Fees Drawn', 'Fees Undrawn', 'CoF Drawn', 'CoF Undrawn',
+                    'Country Risk Drawn', 'Country Risk Undrawn', 'Tax Rate', 'FD', 'Incomes 12 months' // CIBGLOBALD-5145
                 });
             for (ProfitabilityRow row : rows) {
                 Map<String, Object> r = row.result;
@@ -88,9 +93,9 @@ public without sharing class DMT_OppProfitabilityRenderer implements DMT_ViewRen
                     formatBps(r.get('fundingFbPbs')),
                     formatBps(r.get('countryRiskProvisionDbPbs')),
                     formatBps(r.get('countryRiskProvisionFbPbs')),
-                    formatBps(r.get('expectedLossPbs')),
+                    // CIBGLOBALD-5145 - Expected Loss in bps removed from Summary: shown as amounts in the Capital tables
                     formatPercentOfWhole(r.get('taxRate')),
-                    formatThousands(isTruthy(r.get('franchiseDeal')) ? r.get('franchiseDeal') : 0) + ' ' + row.amountCurrency,
+                    formatAmountWithCurrency(r.get('franchiseDeal'), row.amountCurrency),
                     formatAmountWithCurrencyMax2(r.get('incomes12Months'), row.amountCurrency)
                 });
             }
@@ -100,7 +105,7 @@ public without sharing class DMT_OppProfitabilityRenderer implements DMT_ViewRen
                 + '<h3 style="font-size: 16px; color: #004481; margin-bottom: 10px;">Regulatory Capital</h3>'
                 + '<div data-dmt-table-block="regulatory" style="width:100%;">'
                 + '<table class="style-table" style="width:100%; border-collapse: collapse; table-layout:fixed; word-break:break-word;">';
-            List<String> regulatoryHeaders = new List<String>{ 'ID', 'Notional Drawn', 'Notional Undrawn', 'EAD reg', 'CCF reg', 'LGD reg', 'NetIncome Reg', 'RWA reg' };
+            List<String> regulatoryHeaders = new List<String>{ 'ID', 'Notional Drawn', 'Notional Undrawn', 'EAD reg', 'CCF reg', 'LGD reg', 'NetIncome Reg', 'Expected Loss reg', 'RWA reg' }; // CIBGLOBALD-5145
             if (showExternalRwa) {
                 regulatoryHeaders.add('External RWA 1Y');
             }
@@ -111,10 +116,11 @@ public without sharing class DMT_OppProfitabilityRenderer implements DMT_ViewRen
                 List<String> cells = new List<String>{
                     row.nominalDb,
                     row.nominalFb,
-                    formatThousands(r.get('regulatoryEad')) + ' ' + row.amountCurrency,
+                    formatAmountWithCurrency(r.get('regulatoryEad'), row.amountCurrency),
                     formatPercentOfWhole(r.get('regulatoryCcf')),
                     formatPercentOfWhole(r.get('regulatoryLgd')),
                     formatAmountWithCurrencyMax2(firstValue(r, 'BDIReg', 'bdiReg'), row.amountCurrency),
+                    formatAmountWithCurrency(r.get(EXPECTED_LOSS_REG_KEY), row.amountCurrency), // CIBGLOBALD-5145
                     formatAmountWithCurrency(r.get('regulatoryApr'), row.amountCurrency)
                 };
                 if (showExternalRwa) {
@@ -133,17 +139,18 @@ public without sharing class DMT_OppProfitabilityRenderer implements DMT_ViewRen
                 + '<div data-dmt-table-block="economic" style="width:100%;">'
                 + '<table class="style-table" style="width:100%; border-collapse: collapse; table-layout:fixed; word-break:break-word;">'
                 + renderHeaderRow(new List<String>{
-                    'ID', 'Notional Drawn', 'Notional Undrawn', 'EAD eco', 'CCF eco', 'LGD eco', 'NetIncome Eco', 'RWA eco', 'Economic Capital', 'RAROEC'
+                    'ID', 'Notional Drawn', 'Notional Undrawn', 'EAD eco', 'CCF eco', 'LGD eco', 'NetIncome Eco', 'Expected Loss eco', 'RWA eco', 'Economic Capital', 'RAROEC' // CIBGLOBALD-5145
                 });
             for (ProfitabilityRow row : rows) {
                 Map<String, Object> r = row.result;
                 html += renderRow(row, new List<String>{
                     row.nominalDb,
                     row.nominalFb,
-                    formatThousands(r.get('economicEad')) + ' ' + row.amountCurrency,
+                    formatAmountWithCurrency(r.get('economicEad'), row.amountCurrency),
                     formatPercentOfWhole(r.get('economicCcf')),
                     formatPercentOfWhole(r.get('economicLgd')),
                     formatAmountWithCurrencyMax2(firstValue(r, 'BDIEco', 'bdiEco'), row.amountCurrency),
+                    formatAmountWithCurrency(r.get(EXPECTED_LOSS_ECO_KEY), row.amountCurrency), // CIBGLOBALD-5145
                     formatAmountWithCurrency(r.get('economicApr'), row.amountCurrency),
                     formatAmountWithCurrency(r.get('economicCapital'), row.amountCurrency),
                     formatPercent(r.get('raroec'))
@@ -265,7 +272,7 @@ public without sharing class DMT_OppProfitabilityRenderer implements DMT_ViewRen
         List<String> underlyingIds = new List<String>();
         for (Map<String, Object> r : results) {
             if (isTruthy(r.get('underlyingId'))) {
-                underlyingIds.add(String.valueOf(r.get('underlyingId')));
+                underlyingIds.add(normalizeUnderlyingId(r.get('underlyingId')));
             }
         }
         Map<String, Map<String, Object>> underlyingDetails = new Map<String, Map<String, Object>>();
@@ -310,13 +317,18 @@ public without sharing class DMT_OppProfitabilityRenderer implements DMT_ViewRen
             row.amountCurrency = productCurrency;
 
             if (isTruthy(r.get('underlyingId'))) {
-                row.underlyingId = String.valueOf(r.get('underlyingId'));
+                row.underlyingId = normalizeUnderlyingId(r.get('underlyingId'));
                 Map<String, Object> underlying = underlyingDetails.get(row.underlyingId);
                 row.id = underlying != null && underlying.get('Name') != null ? String.valueOf(underlying.get('Name')) : row.underlyingId;
                 if (underlying != null) {
-                    String nominalCurrency = String.isNotBlank(productCurrency) ? productCurrency : row.rowCurrency;
-                    row.nominalDb = formatThousands(underlying.get('nominalDb')) + ' ' + nominalCurrency;
-                    row.nominalFb = formatThousands(underlying.get('nominalFb')) + ' ' + nominalCurrency;
+                    String underlyingCurrency = underlying.get('currency') != null ? String.valueOf(underlying.get('currency')) : '';
+                    String nominalCurrency = String.isNotBlank(underlyingCurrency)
+                        ? underlyingCurrency
+                        : (String.isNotBlank(productCurrency) ? productCurrency : row.rowCurrency);
+                    row.rowCurrency = nominalCurrency;
+                    row.amountCurrency = nominalCurrency;
+                    row.nominalDb = formatAmountWithCurrency(underlying.get('nominalDb'), nominalCurrency);
+                    row.nominalFb = formatAmountWithCurrency(underlying.get('nominalFb'), nominalCurrency);
                     row.nominalDbValue = toNumberOrZero(underlying.get('nominalDb'));
                     row.nominalFbValue = toNumberOrZero(underlying.get('nominalFb'));
                     Object orderIndex = underlying.get('orderIndex');
@@ -326,8 +338,8 @@ public without sharing class DMT_OppProfitabilityRenderer implements DMT_ViewRen
             } else {
                 Map<String, Object> nominals = data.profitabilityNominalAmountsMap != null ? data.profitabilityNominalAmountsMap.get(row.productId) : null;
                 if (nominals != null) {
-                    row.nominalDb = formatThousands(nominals.get('nominalDb')) + ' ' + productCurrency;
-                    row.nominalFb = formatThousands(nominals.get('nominalFb')) + ' ' + productCurrency;
+                    row.nominalDb = formatAmountWithCurrency(nominals.get('nominalDb'), productCurrency);
+                    row.nominalFb = formatAmountWithCurrency(nominals.get('nominalFb'), productCurrency);
                     row.nominalDbValue = toNumberOrZero(nominals.get('nominalDb'));
                     row.nominalFbValue = toNumberOrZero(nominals.get('nominalFb'));
                 }
@@ -354,12 +366,18 @@ public without sharing class DMT_OppProfitabilityRenderer implements DMT_ViewRen
             Boolean hasFb = false;
             for (ProfitabilityRow child : children) {
                 if (child.nominalDbValue != null) {
-                    sumDb += child.nominalDbValue;
-                    hasDb = true;
+                    Decimal convertedDb = convertNominalAmount(child.nominalDbValue, child.rowCurrency, productRow.rowCurrency);
+                    if (convertedDb != null) {
+                        sumDb += convertedDb;
+                        hasDb = true;
+                    }
                 }
                 if (child.nominalFbValue != null) {
-                    sumFb += child.nominalFbValue;
-                    hasFb = true;
+                    Decimal convertedFb = convertNominalAmount(child.nominalFbValue, child.rowCurrency, productRow.rowCurrency);
+                    if (convertedFb != null) {
+                        sumFb += convertedFb;
+                        hasFb = true;
+                    }
                 }
             }
             productRow.nominalDb = hasDb ? formatAmountWithCurrency(sumDb, productRow.rowCurrency) : EMPTY_VALUE;
@@ -383,6 +401,38 @@ public without sharing class DMT_OppProfitabilityRenderer implements DMT_ViewRen
         return orderRows(opportunityRow, productRows, underlyingRows);
     }
 
+    private static Decimal convertNominalAmount(Decimal amount, String sourceCurrencyCode, String targetCurrencyCode) {
+        if (amount == null) {
+            return null;
+        }
+
+        String sourceCurrency = sourceCurrencyCode == null ? null : sourceCurrencyCode.trim();
+        String targetCurrency = targetCurrencyCode == null ? null : targetCurrencyCode.trim();
+
+        if (sourceCurrency == null || sourceCurrency == '' || targetCurrency == null || targetCurrency == '' || sourceCurrency.equalsIgnoreCase(targetCurrency)) {
+            return amount;
+        }
+
+        try {
+            Decimal converted = DMT_Currency.convert(amount, sourceCurrency, targetCurrency);
+            return converted != null ? converted : amount;
+        } catch (Exception e) {
+            System.debug(LoggingLevel.WARN,
+                'Could not convert nominal amount ' + sourceCurrency + ' -> ' + targetCurrency + ': ' + e.getMessage());
+            return amount;
+        }
+    }
+
+    // Salesforce Ids may arrive as 15 or 18 chars; SOQL map keys are always 18 chars.
+    private static String normalizeUnderlyingId(Object value) {
+        String text = String.valueOf(value);
+        try {
+            return String.valueOf(Id.valueOf(text));
+        } catch (Exception e) {
+            return text;
+        }
+    }
+
     private static List<Map<String, Object>> normalizeResults(List<Object> results) {
         Integer opportunityIndex;
         Map<String, Integer> productIndexById = new Map<String, Integer>();
@@ -397,7 +447,7 @@ public without sharing class DMT_OppProfitabilityRenderer implements DMT_ViewRen
                 continue;
             }
             if (isTruthy(r.get('underlyingId'))) {
-                String underlyingId = String.valueOf(r.get('underlyingId'));
+                String underlyingId = normalizeUnderlyingId(r.get('underlyingId'));
                 if (!seenUnderlyings.contains(underlyingId)) {
                     seenUnderlyings.add(underlyingId);
                     selected.add(i);
@@ -486,18 +536,27 @@ public without sharing class DMT_OppProfitabilityRenderer implements DMT_ViewRen
 
     // formatThousands: es-ES, exactly 2 decimals, '' when empty.
     private static String formatThousands(Object value) {
+        if (value == null) {
+            return EMPTY_VALUE;
+        }
         Decimal decValue = toDecimal(value);
         return decValue == null ? '' : formatEs(decValue, 2, 2);
     }
 
     // formatAmountWithCurrency: formatThousands + currency, '' when empty.
     private static String formatAmountWithCurrency(Object value, String currencyCode) {
+        if (value == null) {
+            return EMPTY_VALUE;
+        }
         String formatted = formatThousands(value);
         return String.isBlank(formatted) ? '' : (formatted + ' ' + (currencyCode == null ? '' : currencyCode)).trim();
     }
 
     // formatAmountWithCurrencyMax2: scientific notation below 0.01, otherwise es-ES with up to 2 decimals.
     private static String formatAmountWithCurrencyMax2(Object value, String currencyCode) {
+        if (value == null) {
+            return EMPTY_VALUE;
+        }
         Decimal decValue = toDecimal(value);
         if (decValue == null) {
             return '';
@@ -509,31 +568,49 @@ public without sharing class DMT_OppProfitabilityRenderer implements DMT_ViewRen
 
     // formatPercent: value x 100 with 2 decimals, '' when not a number.
     private static String formatPercent(Object value) {
+        if (value == null) {
+            return EMPTY_VALUE;
+        }
         Decimal decValue = toDecimal(value);
         return decValue == null ? '' : formatFixed(decValue * 100, 2) + ' %';
     }
 
     // formatPercent(value / 100) of the modal: an empty value counts as 0.
     private static String formatPercentOfWhole(Object value) {
+        if (value == null) {
+            return formatFixed(0, 2) + ' %';
+        }
         Decimal decValue = toDecimal(value);
         return formatFixed(decValue == null ? 0 : decValue, 2) + ' %';
     }
 
     // formatBps: an empty value counts as 0, no decimals.
     private static String formatBps(Object value) {
+        if (value == null) {
+            return formatFixed(0, 0) + ' bps';
+        }
         Decimal decValue = toDecimal(value);
         return formatFixed(decValue == null ? 0 : decValue, 0) + ' bps';
     }
 
     // Average Life / Tenor: 2 decimals and the 'y' suffix, '' when empty.
     private static String formatYears(Object value) {
+        if (value == null) {
+            return EMPTY_VALUE;
+        }
         Decimal decValue = toDecimal(value);
         return decValue == null ? '' : formatFixed(decValue, 2) + 'y';
     }
 
     private static String formatProfitabilityMetric(Object value, Object thresholdValue) {
+        if (value == null || thresholdValue == null) {
+            return EMPTY_VALUE;
+        }
         Decimal valueDecimal = toDecimal(value);
         Decimal thresholdDecimal = toDecimal(thresholdValue);
+        if (valueDecimal == null || thresholdDecimal == null) {
+            return '';
+        }
         String comparisonSign = valueDecimal != null && thresholdDecimal != null && thresholdDecimal < valueDecimal ? '&gt;' : '&lt;';
         return formatPercent(value) + ' ' + comparisonSign + ' ' + formatPercent(thresholdValue);
     }
@@ -593,7 +670,7 @@ public without sharing class DMT_OppProfitabilityRenderer implements DMT_ViewRen
 
     private static String formatDate(Object value) {
         if (value == null) {
-            return '';
+            return EMPTY_VALUE;
         }
         if (value instanceof Date) {
             return String.valueOf((Date) value);
@@ -686,7 +763,7 @@ public without sharing class DMT_OppProfitabilityRenderer implements DMT_ViewRen
         }
         String formattedValue = formatAmountWithCurrency(data.profitabilityAprsByProductId.get(row.productId), row.rowCurrency);
         Map<String, Object> linkInfo = data.profitabilityRwaLinkInfo;
-        if (String.isBlank(formattedValue) || linkInfo == null || linkInfo.get('enabled') != true) {
+        if (formattedValue == EMPTY_VALUE || String.isBlank(formattedValue) || linkInfo == null || linkInfo.get('enabled') != true) {
             return formattedValue;
         }
         String explanationId = String.valueOf(linkInfo.get('explanationId')) + '_' + row.productId;

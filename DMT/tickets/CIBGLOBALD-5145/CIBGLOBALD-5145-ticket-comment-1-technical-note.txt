@@ -1,0 +1,25 @@
+CIBGLOBALD-5145 - Nota técnica
+
+Qué se ha hecho
+- La Expected Loss se muestra como importe, en la divisa de la operación (igual que el resto de importes), en la sección de Capital:
+  - Regulatory Capital: nueva columna Expected Loss reg (atributo expectedLossReg del servicio de rentabilidad), entre NetIncome Reg y RWA reg.
+  - Economic Capital: nueva columna Expected Loss eco (atributo expectedLossEco), entre NetIncome Eco y RWA eco.
+- Se quita la columna Expected Loss en bps de la tabla Summary.
+- Aplica al modal de Profitability Engine (y su PDF), a la vista Profitability y a la vista Profitability Summaries.
+
+Componentes
+- DMT_OppProfitabilityRenderer (Apex class): columnas nuevas; los nombres de los atributos están en las constantes EXPECTED_LOSS_REG_KEY y EXPECTED_LOSS_ECO_KEY.
+- DMT_OppProfitabilitySummariesRenderer (Apex class): mismo cambio, usa las mismas constantes.
+- DMT_ProfitabilityRendererTest (Apex test class): nuevo test testExpectedLossAmountsInCapitalTables.
+
+Dato a tener en cuenta
+- Si la respuesta del servicio no trae el atributo, la celda muestra un guion. A día de hoy expectedLossEco no llega en INT ni en AUS, así que Expected Loss eco sale con guion hasta que Servicios lo publique. Los cálculos antiguos sin expectedLossReg también muestran guion hasta recalcular.
+
+Cómo probar
+1. Abrir una Opportunity con Profitability Engine calculado.
+2. En el Passport, pulsar el semáforo de Profitability Engine.
+3. Summary: ya no aparece la columna Expected Loss en bps.
+4. Regulatory Capital: Expected Loss reg con importe y divisa, entre NetIncome Reg y RWA reg.
+5. Economic Capital: Expected Loss eco entre NetIncome Eco y RWA eco (importe cuando el servicio lo devuelva).
+6. Download PDF: mismas columnas.
+7. En una vista con los componentes Profitability y Profitability Summaries: mismas columnas.
