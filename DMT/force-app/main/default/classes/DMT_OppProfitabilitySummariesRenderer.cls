@@ -93,6 +93,27 @@ public without sharing class DMT_OppProfitabilitySummariesRenderer implements DM
                 }
             }
 
+            // Underlyings share the productId of their parent Line, so their names are registered by underlyingId
+            // (same source as the Profitability modal: DMT_Profitability_utils.getUnderlyingDetailsByIds)
+            List<String> underlyingIds = new List<String>();
+            for (Object rec : results) {
+                Map<String, Object> resultRow = (Map<String, Object>) rec;
+                if (resultRow.get('underlyingId') != null) {
+                    underlyingIds.add(String.valueOf(resultRow.get('underlyingId')));
+                }
+            }
+            if (!underlyingIds.isEmpty()) {
+                try {
+                    Map<String, Map<String, Object>> underlyingDetails = DMT_Profitability_utils.getUnderlyingDetailsByIds(underlyingIds);
+                    for (String underlyingId : underlyingDetails.keySet()) {
+                        prodDetailsMap.put(underlyingId, new Map<String, Object>{ 'Name' => underlyingDetails.get(underlyingId).get('Name') });
+                    }
+                } catch (Exception e) {
+                    // Do not break the whole section: underlying rows fall back to the raw underlyingId
+                    System.debug(LoggingLevel.WARN, 'Error resolving underlying names: ' + e.getMessage());
+                }
+            }
+
             List<Object> orderedResults = orderProfitabilityResults(results);
 
             String html = '';
@@ -113,14 +134,14 @@ public without sharing class DMT_OppProfitabilitySummariesRenderer implements DM
                             + '<td style="padding: 8px; border-bottom: 1px solid #ccc; background-color: #F3F3F3; word-break:normal; font-size: 6px"><strong>Spread Undrawn</strong></td>'
                             + '<td style="padding: 8px; border-bottom: 1px solid #ccc; background-color: #F3F3F3; word-break:normal; font-size: 6px"><strong>Fees Drawn</strong></td>'
                             + '<td style="padding: 8px; border-bottom: 1px solid #ccc; background-color: #F3F3F3; word-break:normal; font-size: 6px"><strong>Fees Undrawn</strong></td>'
-                            + '<td style="padding: 8px; border-bottom: 1px solid #ccc; background-color: #F3F3F3; word-break:normal; font-size: 6px"><strong>FC Drawn</strong></td>'
-                            + '<td style="padding: 8px; border-bottom: 1px solid #ccc; background-color: #F3F3F3; word-break:normal; font-size: 6px"><strong>FC Undrawn</strong></td>'
+                            + '<td style="padding: 8px; border-bottom: 1px solid #ccc; background-color: #F3F3F3; word-break:normal; font-size: 6px"><strong>CoF Drawn</strong></td>'
+                            + '<td style="padding: 8px; border-bottom: 1px solid #ccc; background-color: #F3F3F3; word-break:normal; font-size: 6px"><strong>CoF Undrawn</strong></td>'
                             + '<td style="padding: 8px; border-bottom: 1px solid #ccc; background-color: #F3F3F3; word-break:normal; font-size: 6px"><strong>Country Risk Drawn</strong></td>'
                             + '<td style="padding: 8px; border-bottom: 1px solid #ccc; background-color: #F3F3F3; word-break:normal; font-size: 6px"><strong>Country Risk Undrawn</strong></td>'
-                            + '<td style="padding: 8px; border-bottom: 1px solid #ccc; background-color: #F3F3F3; word-break:normal; font-size: 6px"><strong>Expected Loss</strong></td>'
+                            // CIBGLOBALD-5145 - Expected Loss in bps removed from Summary: shown as amounts in the Capital tables
                             + '<td style="padding: 8px; border-bottom: 1px solid #ccc; background-color: #F3F3F3; word-break:normal; font-size: 6px"><strong>Tax Rate</strong></td>'
                             + '<td style="padding: 8px; border-bottom: 1px solid #ccc; background-color: #F3F3F3; word-break:normal; font-size: 6px"><strong>FD</strong></td>'
-                            + '<td style="padding: 8px; border-bottom: 1px solid #ccc; background-color: #F3F3F3; word-break:normal; font-size: 6px"><strong>Net Income</strong></td>'
+                            + '<td style="padding: 8px; border-bottom: 1px solid #ccc; background-color: #F3F3F3; word-break:normal; font-size: 6px"><strong>Incomes 12 months</strong></td>'
                         + '</tr>';
                         for(Object result : orderedResults){
                             Map<String, Object> row = (Map<String, Object>) result;
@@ -133,7 +154,7 @@ public without sharing class DMT_OppProfitabilitySummariesRenderer implements DM
                             String rowCurrency = getRowCurrency(row, prodDetailsMap, currencyIsoCode);
 
                             html += '<tr style="' + rowStyle + '">'
-                                + '<td style="padding: 8px; border-bottom: 1px solid #ccc; word-break:break-word; font-size: 6px">' + DMT_FormattingUtils.checkNull(oppId) + '</td>'
+                                + '<td style="padding: 8px; ' + getIdCellIndent(row) + 'border-bottom: 1px solid #ccc; word-break:break-word; font-size: 6px">' + DMT_FormattingUtils.checkNull(oppId) + '</td>'
                                 + '<td style="padding: 8px; border-bottom: 1px solid #ccc; font-size: 6px">' + DMT_FormattingUtils.checkNull(initialDate) + '</td>'
                                 + '<td style="padding: 8px; border-bottom: 1px solid #ccc; font-size: 6px">' + DMT_FormattingUtils.checkNull(maturityDate) + '</td>'
                                 + '<td style="padding: 8px; border-bottom: 1px solid #ccc; font-size: 6px">' + formatDecimalLikeModal(row.get('averageLife')) + '</td>'
@@ -148,10 +169,10 @@ public without sharing class DMT_OppProfitabilitySummariesRenderer implements DM
                                 + '<td style="padding: 8px; border-bottom: 1px solid #ccc; font-size: 6px">' + formatBpsLikeModal(row.get('fundingFbPbs')) + '</td>'
                                 + '<td style="padding: 8px; border-bottom: 1px solid #ccc; font-size: 6px">' + formatBpsLikeModal(row.get('countryRiskProvisionDbPbs')) + '</td>'
                                 + '<td style="padding: 8px; border-bottom: 1px solid #ccc; font-size: 6px">' + formatBpsLikeModal(row.get('countryRiskProvisionFbPbs')) + '</td>'
-                                + '<td style="padding: 8px; border-bottom: 1px solid #ccc; font-size: 6px">' + formatBpsLikeModal(row.get('expectedLossPbs')) + '</td>'
+                                // CIBGLOBALD-5145 - Expected Loss in bps removed from Summary
                                 + '<td style="padding: 8px; border-bottom: 1px solid #ccc; font-size: 6px">' + formatPercentFromWhole(row.get('taxRate')) + '</td>'
                                 + '<td style="padding: 8px; border-bottom: 1px solid #ccc; font-size: 6px">' + formatCurrencyAmountLikeModal(row.containsKey('franchiseDeal') ? row.get('franchiseDeal') : 0, rowCurrency) + '</td>'
-                                + '<td style="padding: 8px; border-bottom: 1px solid #ccc; font-size: 6px">' + formatCurrencyAmountLikeModal(row.get('bdi'), rowCurrency) + '</td>'
+                                + '<td style="padding: 8px; border-bottom: 1px solid #ccc; font-size: 6px">' + formatCurrencyAmountLikeModal(row.get('incomes12Months'), rowCurrency) + '</td>'
                             + '</tr>';
                         }
                 html += '</table></div>'
@@ -166,6 +187,8 @@ public without sharing class DMT_OppProfitabilitySummariesRenderer implements DM
                             + '<td style="padding: 8px; border-bottom: 1px solid #ccc; background-color: #F3F3F3; word-break:normal; font-size: 6px"><strong>EAD reg</strong></td>'
                             + '<td style="padding: 8px; border-bottom: 1px solid #ccc; background-color: #F3F3F3; word-break:normal; font-size: 6px"><strong>CCF reg</strong></td>'
                             + '<td style="padding: 8px; border-bottom: 1px solid #ccc; background-color: #F3F3F3; word-break:normal; font-size: 6px"><strong>LGD reg</strong></td>'
+                            + '<td style="padding: 8px; border-bottom: 1px solid #ccc; background-color: #F3F3F3; word-break:normal; font-size: 6px"><strong>NetIncome Reg</strong></td>'
+                            + '<td style="padding: 8px; border-bottom: 1px solid #ccc; background-color: #F3F3F3; word-break:normal; font-size: 6px"><strong>Expected Loss reg</strong></td>' // CIBGLOBALD-5145
                             + '<td style="padding: 8px; border-bottom: 1px solid #ccc; background-color: #F3F3F3; word-break:normal; font-size: 6px"><strong>RWA reg</strong></td>'
                             + '<td style="padding: 8px; border-bottom: 1px solid #ccc; background-color: #F3F3F3; word-break:normal; font-size: 6px"><strong>Regulatory Capital</strong></td>'
                             + '<td style="padding: 8px; border-bottom: 1px solid #ccc; background-color: #F3F3F3; word-break:normal; font-size: 6px"><strong>RORC CDD</strong></td>'
@@ -183,7 +206,7 @@ public without sharing class DMT_OppProfitabilitySummariesRenderer implements DM
                             Decimal rowNominalFb = getRowNominalFb(row, prodDetailsMap, opportunityNominalFb);
 
                             html += '<tr style="' + rowStyle + '">'
-                                    + '<td style="padding: 8px; border-bottom: 1px solid #ccc; word-break:break-word; font-size: 6px">' + DMT_FormattingUtils.checkNull(oppId) + '</td>'
+                                    + '<td style="padding: 8px; ' + getIdCellIndent(row) + 'border-bottom: 1px solid #ccc; word-break:break-word; font-size: 6px">' + DMT_FormattingUtils.checkNull(oppId) + '</td>'
                                     + '<td style="padding: 8px; border-bottom: 1px solid #ccc; word-break:break-word; font-size: 6px">' + formatCurrencyAmountLikeModal(rowNominalDb, rowCurrency) + '</td>'
                                     + '<td style="padding: 8px; border-bottom: 1px solid #ccc; word-break:break-word; font-size: 6px">' + formatCurrencyAmountLikeModal(rowNominalFb, rowCurrency) + '</td>'
                                     + '<td style="padding: 8px; border-bottom: 1px solid #ccc; word-break:break-word; font-size: 6px">' 
@@ -196,10 +219,17 @@ public without sharing class DMT_OppProfitabilitySummariesRenderer implements DM
                                     + formatPercentFromWhole(row.get('regulatoryLgd')) 
                                     + '</td>'
                                     + '<td style="padding: 8px; border-bottom: 1px solid #ccc; word-break:break-word; font-size: 6px">' 
-                                    + formatPercentFromWhole(row.get('regulatoryApr')) 
+                                    + formatCurrencyAmountLikeModal(row.get('bdiReg'), rowCurrency)
+                                    + '</td>'
+                                    // CIBGLOBALD-5145 - Expected Loss regulatory amount (key in DMT_OppProfitabilityRenderer.EXPECTED_LOSS_REG_KEY)
+                                    + '<td style="padding: 8px; border-bottom: 1px solid #ccc; word-break:break-word; font-size: 6px">'
+                                    + formatCurrencyAmountLikeModal(row.get(DMT_OppProfitabilityRenderer.EXPECTED_LOSS_REG_KEY), rowCurrency)
+                                    + '</td>'
+                                    + '<td style="padding: 8px; border-bottom: 1px solid #ccc; word-break:break-word; font-size: 6px">'
+                                    + formatCurrencyAmountLikeModal(row.get('regulatoryApr'), rowCurrency)
                                     + '</td>'
                                     + '<td style="padding: 8px; border-bottom: 1px solid #ccc; word-break:break-word; font-size: 6px">' 
-                                    + formatDecimalLikeModal(row.get('regulatoryCapital')) 
+                                    + formatCurrencyAmountLikeModal(row.get('regulatoryCapital'), rowCurrency) 
                                     + '</td>'
                                     + '<td style="padding: 8px; border-bottom: 1px solid #ccc; word-break:break-word; font-size: 6px">' 
                                     + DMT_FormattingUtils.formatPercent(row.get('rorcProspected')) 
@@ -221,6 +251,8 @@ public without sharing class DMT_OppProfitabilitySummariesRenderer implements DM
                             + '<td style="padding: 8px; border-bottom: 1px solid #ccc; background-color: #F3F3F3; word-break: normal; font-size: 6px"><strong>EAD eco</strong></td>'
                             + '<td style="padding: 8px; border-bottom: 1px solid #ccc; background-color: #F3F3F3; word-break: normal; font-size: 6px"><strong>CCF eco</strong></td>'
                             + '<td style="padding: 8px; border-bottom: 1px solid #ccc; background-color: #F3F3F3; word-break: normal; font-size: 6px"><strong>LGD eco</strong></td>'
+                            + '<td style="padding: 8px; border-bottom: 1px solid #ccc; background-color: #F3F3F3; word-break:normal; font-size: 6px"><strong>NetIncome Eco</strong></td>'
+                            + '<td style="padding: 8px; border-bottom: 1px solid #ccc; background-color: #F3F3F3; word-break:normal; font-size: 6px"><strong>Expected Loss eco</strong></td>' // CIBGLOBALD-5145
                             + '<td style="padding: 8px; border-bottom: 1px solid #ccc; background-color: #F3F3F3; word-break: normal; font-size: 6px"><strong>RWA eco</strong></td>'
                             + '<td style="padding: 8px; border-bottom: 1px solid #ccc; background-color: #F3F3F3; word-break: normal; font-size: 6px"><strong>Economic Capital</strong></td>'
                             + '<td style="padding: 8px; border-bottom: 1px solid #ccc; background-color: #F3F3F3; word-break: normal; font-size: 6px"><strong>RAROEC CDD</strong></td>'
@@ -239,7 +271,7 @@ public without sharing class DMT_OppProfitabilitySummariesRenderer implements DM
                             Decimal rowNominalFb = getRowNominalFb(row, prodDetailsMap, opportunityNominalFb);
 
                             html += '<tr style="' + rowStyle + '">'
-                                    + '<td style="padding: 8px; border-bottom: 1px solid #ccc; word-break:break-word; font-size: 6px">' + DMT_FormattingUtils.checkNull(oppId) + '</td>'
+                                    + '<td style="padding: 8px; ' + getIdCellIndent(row) + 'border-bottom: 1px solid #ccc; word-break:break-word; font-size: 6px">' + DMT_FormattingUtils.checkNull(oppId) + '</td>'
                                     + '<td style="padding: 8px; border-bottom: 1px solid #ccc; word-break:break-word; font-size: 6px">' + formatCurrencyAmountLikeModal(rowNominalDb, rowCurrency) + '</td>'
                                     + '<td style="padding: 8px; border-bottom: 1px solid #ccc; word-break:break-word; font-size: 6px">' + formatCurrencyAmountLikeModal(rowNominalFb, rowCurrency) + '</td>'
                                     + '<td style="padding: 8px; border-bottom: 1px solid #ccc; word-break:break-word; font-size: 6px">' 
@@ -252,10 +284,17 @@ public without sharing class DMT_OppProfitabilitySummariesRenderer implements DM
                                     + formatPercentFromWhole(row.get('economicLgd')) 
                                     + '</td>'
                                     + '<td style="padding: 8px; border-bottom: 1px solid #ccc; word-break:break-word; font-size: 6px">' 
-                                    + formatPercentFromWhole(row.get('economicApr')) 
+                                    + formatCurrencyAmountLikeModal(row.get('bdiEco'), rowCurrency)
+                                    + '</td>'
+                                    // CIBGLOBALD-5145 - Expected Loss economic amount (key in DMT_OppProfitabilityRenderer.EXPECTED_LOSS_ECO_KEY)
+                                    + '<td style="padding: 8px; border-bottom: 1px solid #ccc; word-break:break-word; font-size: 6px">'
+                                    + formatCurrencyAmountLikeModal(row.get(DMT_OppProfitabilityRenderer.EXPECTED_LOSS_ECO_KEY), rowCurrency)
                                     + '</td>'
                                     + '<td style="padding: 8px; border-bottom: 1px solid #ccc; word-break:break-word; font-size: 6px">' 
-                                    + formatDecimalLikeModal(row.get('economicCapital')) 
+                                    + formatCurrencyAmountLikeModal(row.get('economicApr'), rowCurrency)
+                                    + '</td>'
+                                    + '<td style="padding: 8px; border-bottom: 1px solid #ccc; word-break:break-word; font-size: 6px">' 
+                                    + formatCurrencyAmountLikeModal(row.get('economicCapital'), rowCurrency) 
                                     + '</td>'
                                     + '<td style="padding: 8px; border-bottom: 1px solid #ccc; word-break:break-word; font-size: 6px">' 
                                     + DMT_FormattingUtils.formatPercent(row.get('raroecProspected')) 
@@ -353,7 +392,7 @@ public without sharing class DMT_OppProfitabilitySummariesRenderer implements DM
 
     private static String getRowName(Map<String, Object> row, Map<String, Map<String, Object>> prodDetailsMap, Opportunity opp) {
         if (isSummaryRow(row)) return DMT_FormattingUtils.checkNull(opp.Name);
-        String prodIdStr = String.valueOf(row.get('productId'));
+        String prodIdStr = row.get('underlyingId') != null ? String.valueOf(row.get('underlyingId')) : String.valueOf(row.get('productId'));
         if (prodDetailsMap.containsKey(prodIdStr)) {
             Map<String, Object> details = prodDetailsMap.get(prodIdStr);
             if (details.containsKey('Name') && details.get('Name') != null) {
@@ -361,6 +400,10 @@ public without sharing class DMT_OppProfitabilitySummariesRenderer implements DM
             }
         }
         return DMT_FormattingUtils.checkNull(prodIdStr);
+    }
+
+    private static String getIdCellIndent(Map<String, Object> row) {
+        return row.get('underlyingId') != null ? 'padding-left: 28px; ' : '';
     }
 
     private static String getRowCurrency(Map<String, Object> row, Map<String, Map<String, Object>> prodDetailsMap, String defaultCurrency) {

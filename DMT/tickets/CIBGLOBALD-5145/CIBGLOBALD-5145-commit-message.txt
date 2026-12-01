@@ -1,0 +1,5 @@
+CIBGLOBALD-5145 - Expected Loss as amounts in the Regulatory and Economic Capital tables, bps column removed from Summary
+
+- DMT_OppProfitabilityRenderer (Profitability modal, its PDF and the Profitability view): new columns 'Expected Loss reg' (expectedLossReg) between NetIncome Reg and RWA reg, and 'Expected Loss eco' (expectedLossEco) between NetIncome Eco and RWA eco, in the operation currency like the other amounts. 'Expected Loss' in bps removed from the Summary table. Attribute names in the public constants EXPECTED_LOSS_REG_KEY and EXPECTED_LOSS_ECO_KEY.
+- DMT_OppProfitabilitySummariesRenderer (Profitability Summaries view): same layout, reads the same constants.
+- DMT_ProfitabilityRendererTest: testExpectedLossAmountsInCapitalTables checks both renderers (column position, amounts, no bps column).
