@@ -11432,6 +11432,7 @@
         <apexClass>ttke__TimelineTrackerUtils_Test</apexClass>
         <enabled>true</enabled>
     </classAccesses>
+    <classAccesses><apexClass>DMT_TeamMember_Service</apexClass><enabled>true</enabled></classAccesses>
     <customMetadataTypeAccesses>
         <enabled>true</enabled>
         <name>Cuco_Friendly_Names__mdt</name>
@@ -27622,6 +27623,11 @@
         <readable>true</readable>
     </fieldPermissions>
     <fieldPermissions>
+        <editable>true</editable>
+        <field>DMT_Consolidated_Line__c.DMT_layoutType__c</field>
+        <readable>true</readable>
+    </fieldPermissions>
+    <fieldPermissions>
         <editable>false</editable>
         <field>DMT_Consolidated_Line__c.Origin__c</field>
         <readable>true</readable>
@@ -28297,6 +28303,11 @@
         <readable>true</readable>
     </fieldPermissions>
     <fieldPermissions>
+        <editable>true</editable>
+        <field>DMT_Line__c.DMT_CSA_Contract_Waiver__c</field>
+        <readable>true</readable>
+    </fieldPermissions>
+    <fieldPermissions>
         <editable>false</editable>
         <field>DMT_Line__c.DMT_Cancel__c</field>
         <readable>true</readable>
@@ -28432,6 +28443,11 @@
         <readable>true</readable>
     </fieldPermissions>
     <fieldPermissions>
+        <editable>true</editable>
+        <field>DMT_Line__c.DMT_Is_IFI__c</field>
+        <readable>true</readable>
+    </fieldPermissions>
+    <fieldPermissions>
         <editable>false</editable>
         <field>DMT_Line__c.DMT_LastGeneratedVersionName__c</field>
         <readable>true</readable>
@@ -28439,6 +28455,11 @@
     <fieldPermissions>
         <editable>false</editable>
         <field>DMT_Line__c.DMT_LastLevelId__c</field>
+        <readable>true</readable>
+    </fieldPermissions>
+    <fieldPermissions>
+        <editable>false</editable>
+        <field>DMT_Line__c.DMT_Line_Approval_Template_Change__c</field>
         <readable>true</readable>
     </fieldPermissions>
     <fieldPermissions>
@@ -29027,6 +29048,11 @@
         <readable>true</readable>
     </fieldPermissions>
     <fieldPermissions>
+        <editable>true</editable>
+        <field>DMT_Opportunity_Client__c.DMT_Sector_Head_LKP__c</field>
+        <readable>true</readable>
+    </fieldPermissions>
+    <fieldPermissions>
         <editable>false</editable>
         <field>DMT_Opportunity_Client__c.DMT_Sector__c</field>
         <readable>true</readable>
@@ -29034,6 +29060,11 @@
     <fieldPermissions>
         <editable>false</editable>
         <field>DMT_Opportunity_Client__c.DMT_Security_Package__c</field>
+        <readable>true</readable>
+    </fieldPermissions>
+    <fieldPermissions>
+        <editable>true</editable>
+        <field>DMT_Opportunity_Client__c.DMT_Show_PAWIF_Feature__c</field>
         <readable>true</readable>
     </fieldPermissions>
     <fieldPermissions>
@@ -30113,12 +30144,22 @@
     </fieldPermissions>
     <fieldPermissions>
         <editable>false</editable>
+        <field>DMT_Task_Field_Config__c.DMT_Default_Value__c</field>
+        <readable>true</readable>
+    </fieldPermissions>
+    <fieldPermissions>
+        <editable>false</editable>
         <field>DMT_Task_Field_Config__c.DMT_Display_Order__c</field>
         <readable>true</readable>
     </fieldPermissions>
     <fieldPermissions>
         <editable>false</editable>
         <field>DMT_Task_Field_Config__c.DMT_Field_Api_Name__c</field>
+        <readable>true</readable>
+    </fieldPermissions>
+    <fieldPermissions>
+        <editable>false</editable>
+        <field>DMT_Task_Field_Config__c.DMT_Field_Id__c</field>
         <readable>true</readable>
     </fieldPermissions>
     <fieldPermissions>
@@ -37103,6 +37144,11 @@
     </fieldPermissions>
     <fieldPermissions>
         <editable>false</editable>
+        <field>Opportunity.DMT_Opp_Approval_Template_Change__c</field>
+        <readable>true</readable>
+    </fieldPermissions>
+    <fieldPermissions>
+        <editable>false</editable>
         <field>Opportunity.DMT_Opp_Id__c</field>
         <readable>true</readable>
     </fieldPermissions>
@@ -37829,6 +37875,11 @@
     <fieldPermissions>
         <editable>false</editable>
         <field>OpportunityLineItem.DMT_CUR_amortiguaciones__c</field>
+        <readable>true</readable>
+    </fieldPermissions>
+    <fieldPermissions>
+        <editable>false</editable>
+        <field>OpportunityLineItem.DMT_ConstructionCompletionDate__c</field>
         <readable>true</readable>
     </fieldPermissions>
     <fieldPermissions>

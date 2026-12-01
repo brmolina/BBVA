@@ -1,6 +1,8 @@
 @isTest
 public with sharing class DMT_CreateTeamMemberCase_test {
 
+    private static final DMT_UtilTestClass DMT_UTIL = new DMT_UtilTestClass();
+
     @TestSetup
     static void setup() {
         // Cola existente en el org / metadata de test
@@ -16,19 +18,18 @@ public with sharing class DMT_CreateTeamMemberCase_test {
 
         String uniqueUser = String.valueOf(Datetime.now().getTime());
 
-        User testUser = new User(
-            LastName = 'ApproverUser',
-            Username = 'approveruser' + uniqueUser + '@test.com',
-            Email = 'approveruser' + uniqueUser + '@test.com',
-            Alias = 'apru',
-            ProfileId = profileUser.Id,
-            TimeZoneSidKey = 'Europe/Paris',
-            LocaleSidKey = 'en_US',
-            EmailEncodingKey = 'UTF-8',
-            LanguageLocaleKey = 'en_US',
-            ID_User__c = uniqueUser.left(20)
+        User testUser = DMT_UTIL.createUserRecord(
+            profileUser.Id,
+            new Map<Schema.SObjectField, Object>{
+                User.LastName => 'ApproverUser',
+                User.Alias => 'apru',
+                User.TimeZoneSidKey => 'Europe/Paris',
+                User.LocaleSidKey => 'en_US',
+                User.EmailEncodingKey => 'UTF-8',
+                User.LanguageLocaleKey => 'en_US',
+                User.ID_User__c => uniqueUser.left(20)
+            }
         );
-        insert testUser;
 
         // Línea
         DMT_Test_DataFactory.generateTestTreasuryLines();
@@ -48,15 +49,20 @@ public with sharing class DMT_CreateTeamMemberCase_test {
         update approver;
 
         // Member del approver
-        DMT_Approver_Member__c approverMember = new DMT_Approver_Member__c(
-            DMT_Access_Level__c = 'Edit',
-            DMT_Approver__c = approver.Id,
-            DMT_User__c = testUser.Id
+        DMT_Approver_Member__c approverMember = DMT_UTIL.createApproverMemberRecord(
+            new Map<Schema.SObjectField, Object>{
+                DMT_Approver_Member__c.DMT_Approver__c => approver.Id,
+                DMT_Approver_Member__c.DMT_User__c => testUser.Id,
+                DMT_Approver_Member__c.DMT_Access_Level__c => 'Edit'
+            }
         );
-        insert approverMember;
 
         // Caso con línea + oportunidad + cola
-        Case caseRecord = DMT_Test_DataFactory.generateCaseOppLine(line.Id, opp.Id, caseOwner.Id);
+        Case caseRecord = DMT_UTIL.createCaseRecord(new Map<Schema.SObjectField, Object>{
+            Case.opportunity_id__c => opp.Id,
+            Case.DMT_Line__c => line.Id,
+            Case.OwnerId => caseOwner.Id
+        });
     }
 
     @isTest
@@ -130,25 +136,27 @@ public with sharing class DMT_CreateTeamMemberCase_test {
         ];
 
         // Creamos team members existentes para forzar la rama de UPDATE
-        DMT_TeamMember__c existingLineTm = new DMT_TeamMember__c(
-            User__c = approverMember.DMT_User__c,
-            Name = 'Existing Line TM',
-            Line__c = testCase.DMT_Line__c,
-            AccessLevel__c = 'Read',
-            Team_Role__c = 'approver',
-            DMT_ApprovalEdit__c = false
+        DMT_TeamMember__c existingLineTm = DMT_UTIL.createTeamMemberRecord(
+            new Map<Schema.SObjectField, Object>{
+                DMT_TeamMember__c.User__c => approverMember.DMT_User__c,
+                DMT_TeamMember__c.Name => 'Existing Line TM',
+                DMT_TeamMember__c.Line__c => testCase.DMT_Line__c,
+                DMT_TeamMember__c.AccessLevel__c => 'Read',
+                DMT_TeamMember__c.Team_Role__c => 'approver',
+                DMT_TeamMember__c.DMT_ApprovalEdit__c => false
+            }
         );
 
-        DMT_TeamMember__c existingOppTm = new DMT_TeamMember__c(
-            User__c = approverMember.DMT_User__c,
-            Name = 'Existing Opp TM',
-            Opportunity__c = testCase.opportunity_id__c,
-            AccessLevel__c = 'Read',
-            Team_Role__c = 'approver',
-            DMT_ApprovalEdit__c = false
+        DMT_TeamMember__c existingOppTm = DMT_UTIL.createTeamMemberRecord(
+            new Map<Schema.SObjectField, Object>{
+                DMT_TeamMember__c.User__c => approverMember.DMT_User__c,
+                DMT_TeamMember__c.Name => 'Existing Opp TM',
+                DMT_TeamMember__c.Opportunity__c => testCase.opportunity_id__c,
+                DMT_TeamMember__c.AccessLevel__c => 'Read',
+                DMT_TeamMember__c.Team_Role__c => 'approver',
+                DMT_TeamMember__c.DMT_ApprovalEdit__c => false
+            }
         );
-
-        insert new List<DMT_TeamMember__c>{ existingLineTm, existingOppTm };
 
         DMT_CreateTeamMemberCase.InputWrapper inputWrapper = new DMT_CreateTeamMemberCase.InputWrapper();
         inputWrapper.caseId = testCase.Id;
@@ -184,7 +192,11 @@ public with sharing class DMT_CreateTeamMemberCase_test {
         DMT_Line__c line = [SELECT Id FROM DMT_Line__c LIMIT 1];
         Opportunity opp = [SELECT Id FROM Opportunity LIMIT 1];
 
-        Case caseWithUserOwner = DMT_Test_DataFactory.generateCaseOppLine(line.Id, opp.Id, UserInfo.getUserId());
+        Case caseWithUserOwner = DMT_UTIL.createCaseRecord(new Map<Schema.SObjectField, Object>{
+            Case.opportunity_id__c => opp.Id,
+            Case.DMT_Line__c => line.Id,
+            Case.OwnerId => UserInfo.getUserId()
+        });
 
         DMT_CreateTeamMemberCase.InputWrapper inputWrapper = new DMT_CreateTeamMemberCase.InputWrapper();
         inputWrapper.caseId = caseWithUserOwner.Id;
@@ -219,10 +231,9 @@ public with sharing class DMT_CreateTeamMemberCase_test {
             LIMIT 1
         ];
 
-        Case emptyCase = new Case(
-            OwnerId = caseOwner.Id
-        );
-        insert emptyCase;
+        Case emptyCase = DMT_UTIL.createCaseRecord(new Map<Schema.SObjectField, Object>{
+            Case.OwnerId => caseOwner.Id
+        });
 
         DMT_CreateTeamMemberCase.InputWrapper inputWrapper = new DMT_CreateTeamMemberCase.InputWrapper();
         inputWrapper.caseId = emptyCase.Id;

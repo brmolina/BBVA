@@ -1,0 +1,17 @@
+Diego, antes de cerrar quiero que valores otra vez un punto de duplicados que se queda fuera con lo que hemos hecho.
+
+Los duplicados de approver están resueltos (clave registro + usuario en DMT_CreateTeamMemberApprover y bloqueo en DMT_CreateTeamMemberCase). Pero hay otra fuente de duplicados más grave que no pasa por ese código: los Flows AfterCreateLine y AfterCreateOpportunity, que crean los Participants de coverage team.
+
+Datos de DMTPRE2 (solo consulta):
+- Lines: 209 combinaciones Line + usuario duplicadas, 965 filas de más. 27 de ellas con 10 copias o más.
+- Opportunities: 355 combinaciones duplicadas, 849 filas de más. 16 con 10 copias o más.
+- El caso típico son 30 copias del mismo usuario en la misma Line u Opportunity, todas creadas en el mismo segundo (hay una Opportunity con 60, de dos ejecuciones de 30). Siempre los mismos 2 usuarios.
+- Mismo segundo = misma transacción: el Flow recorre los clientes y su client team y crea un Participant en cada vuelta sin comprobar si ese usuario ya está en el registro.
+
+Por qué importa: cada copia es un registro de DMT_TeamMember__c más que leen todas las queries de Participants (el mismo tipo de volumen que provocó el error de 50.000 filas) y que pasa por el sharing de DMT_TeamMember__c. Además, cada nueva Line u Opportunity de esos clientes vuelve a generar las 30 copias, así que la limpieza que vas a hacer no dura.
+
+Opciones:
+A) Corregir los dos Flows: antes de crear, comprobar si el usuario ya está (en la colección que se va a insertar y en el registro). Se queda en Flow, la lógica de clave en Flow es más difícil de mantener y de testear.
+B) Pasar ese bloque a Apex: una acción invocable que llamen los dos Flows, con la misma clave registro + usuario que ya usamos en DMT_CreateTeamMemberApprover y DMT_AssignParticipantsByUO, y un solo insert. Sin duplicados, con test class, y los Flows solo cambian el paso de creación por la llamada.
+
+Mi propuesta es B. ¿Lo metemos en este ticket o lo dejamos para otro?

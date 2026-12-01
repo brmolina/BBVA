@@ -78,6 +78,16 @@ public without sharing class DMT_Line_TriggerHandler extends DMT_TriggerHandler 
         lineHelper.syncApprovalTermAndEndDate(lstNew, null);
     }
 
+    /**
+     * CIBGLOBALD-5134 - Deletes the Participants of the deleted Lines (DMT_Line_Helper) while Line__c still points to them.
+     */
+    public override void beforeDelete() {
+        DMT_Line_Helper lineHelper = new DMT_Line_Helper();
+        lineHelper.deleteParticipantsOfDeletedLines(mapOld.keySet());
+        // CIBGLOBALD-5134 - One flush at the end of the delete context (Line has no after delete)
+        DMT_AsyncOrchestrator.flush();
+    }
+
     // @Future (callout=true)
     // private static void getOppCode(String lineId) {
     //     DMT_Line__c line = [SELECT DMT_Client_Entific__c from DMT_Line__c WHERE Id =: lineId];

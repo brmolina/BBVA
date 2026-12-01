@@ -125,6 +125,42 @@ public with sharing class DMT_OpportunityTriggerHandler_Test {
             'DMT_CUR_Notional_Amount__c must be the sum of bbva_prtcp_tranche_amount__c values');
     }
 
+        @isTest
+    public static void testSyncBookingEFANWithBookingCountryForNonEs_SetsValue() {
+        // Arrange
+        Opportunity nonEsOpp = DMT_Test_DataFactory.generateOpportunity();
+        nonEsOpp.Entific__c = 'US';
+        nonEsOpp.DMT_branch_id_c__c = 'US0182-NEW';
+        nonEsOpp.DMT_Booking_EFAN__c = 'MANUAL_SHOULD_BE_REPLACED';
+
+        // Act
+        DMT_OpportunityTriggerHandler.getInstance().syncBookingEFANWithBookingCountryForNonEs(
+            new List<Opportunity>{ nonEsOpp }
+        );
+
+        // Assert
+        Assert.areEqual('US0182-NEW', nonEsOpp.DMT_Booking_EFAN__c,
+            'For non-ES Entific, Booking EFAN must be synced with Booking Country.');
+    }
+
+    @isTest
+    public static void testSyncBookingEFANWithBookingCountryForNonEs_LeavesEsUnchanged() {
+        // Arrange
+        Opportunity esOpp = DMT_Test_DataFactory.generateOpportunity();
+        esOpp.Entific__c = 'ES';
+        esOpp.DMT_branch_id_c__c = 'ES0182-MAD';
+        esOpp.DMT_Booking_EFAN__c = 'ES0182-US-Latam';
+
+        // Act
+        DMT_OpportunityTriggerHandler.getInstance().syncBookingEFANWithBookingCountryForNonEs(
+            new List<Opportunity>{ esOpp }
+        );
+
+        // Assert
+        Assert.areEqual('ES0182-US-Latam', esOpp.DMT_Booking_EFAN__c,
+            'For ES Entific, Booking EFAN must remain user-managed.');
+    }
+
     
     @isTest
     public static void testBlockClosedWonWithProspectInMultiholder() {
@@ -1030,5 +1066,113 @@ public with sharing class DMT_OpportunityTriggerHandler_Test {
 
         Assert.areNotEqual(DMT_Constants.CANCELLED, statusAfterAcquire, 'Taking the lock alone does not run the restart check');
         Assert.areEqual(DMT_Constants.CANCELLED, [SELECT Status FROM Task WHERE Id = :openTask.Id].Status, 'Releasing the lock runs the check and reopens the stale task');
+    }
+
+    // CIBGLOBALD-4868: coverage for syncOwnerAsOpportunityTeamMember across insert and Owner-change
+    // scenarios. Verifies that the DMT Opportunity Owner is always kept in OpportunityTeamMember
+    // with a blank TeamMemberRole, removing the previous Owner and clearing any prior functional
+    // role when an existing Team Member becomes the new Owner.
+    @isTest
+    public static void testSyncOwnerAsOpportunityTeamMember_InsertsOwnerWithBlankRole() {
+        Opportunity opp = [SELECT Id, OwnerId FROM Opportunity LIMIT 1];
+
+        List<OpportunityTeamMember> otmList = [
+            SELECT Id, UserId, TeamMemberRole
+            FROM OpportunityTeamMember
+            WHERE OpportunityId = :opp.Id AND UserId = :opp.OwnerId
+        ];
+
+        Assert.areEqual(1, otmList.size(), 'The Opportunity Owner should be registered as an OpportunityTeamMember on insert');
+        Assert.isNull(otmList[0].TeamMemberRole, 'The Owner OpportunityTeamMember row must keep TeamMemberRole blank');
+    }
+
+    // CIBGLOBALD-4868: changing OwnerId to a user not yet on the team deletes the previous Owner's
+    // OpportunityTeamMember row and inserts a new blank-role row for the incoming Owner.
+    @isTest
+    public static void testSyncOwnerAsOpportunityTeamMember_OwnerChange_ReplacesPreviousOwner() {
+        Opportunity opp = [SELECT Id, OwnerId FROM Opportunity LIMIT 1];
+        Id previousOwnerId = opp.OwnerId;
+
+        User newOwner = [
+            SELECT Id
+            FROM User
+            WHERE IsActive = true AND Id != :previousOwnerId AND UserType = 'Standard'
+            LIMIT 1
+        ];
+
+        Test.startTest();
+        opp.OwnerId = newOwner.Id;
+        update opp;
+        Test.stopTest();
+
+        List<OpportunityTeamMember> previousOwnerRows = [
+            SELECT Id FROM OpportunityTeamMember WHERE OpportunityId = :opp.Id AND UserId = :previousOwnerId
+        ];
+        List<OpportunityTeamMember> newOwnerRows = [
+            SELECT Id, TeamMemberRole FROM OpportunityTeamMember WHERE OpportunityId = :opp.Id AND UserId = :newOwner.Id
+        ];
+
+        Assert.isTrue(previousOwnerRows.isEmpty(), 'The previous Owner should be removed from OpportunityTeamMember');
+        Assert.areEqual(1, newOwnerRows.size(), 'The new Owner should have an OpportunityTeamMember row');
+        Assert.isNull(newOwnerRows[0].TeamMemberRole, 'The new Owner row must have a blank TeamMemberRole');
+    }
+
+    // CIBGLOBALD-4868: when the incoming Owner was already an OpportunityTeamMember with a functional
+    // role, their existing row is reused with TeamMemberRole cleared rather than inserting a duplicate.
+    @isTest
+    public static void testSyncOwnerAsOpportunityTeamMember_ExistingTeamMemberBecomesOwner_ClearsRoleWithoutDuplicating() {
+        Opportunity opp = [SELECT Id, OwnerId FROM Opportunity LIMIT 1];
+        Id previousOwnerId = opp.OwnerId;
+
+        User newOwner = [
+            SELECT Id
+            FROM User
+            WHERE IsActive = true AND Id != :previousOwnerId AND UserType = 'Standard'
+            LIMIT 1
+        ];
+
+        String existingRole = OpportunityTeamMember.TeamMemberRole.getDescribe().getPicklistValues()[0].getValue();
+        insert new OpportunityTeamMember(
+            OpportunityId = opp.Id,
+            UserId = newOwner.Id,
+            TeamMemberRole = existingRole
+        );
+
+        Test.startTest();
+        opp.OwnerId = newOwner.Id;
+        update opp;
+        Test.stopTest();
+
+        List<OpportunityTeamMember> previousOwnerRows = [
+            SELECT Id FROM OpportunityTeamMember WHERE OpportunityId = :opp.Id AND UserId = :previousOwnerId
+        ];
+        List<OpportunityTeamMember> newOwnerRows = [
+            SELECT Id, TeamMemberRole FROM OpportunityTeamMember WHERE OpportunityId = :opp.Id AND UserId = :newOwner.Id
+        ];
+
+        Assert.isTrue(previousOwnerRows.isEmpty(), 'The previous Owner should be removed from OpportunityTeamMember');
+        Assert.areEqual(1, newOwnerRows.size(), 'Existing Team Member becoming Owner must not be duplicated');
+        Assert.isNull(newOwnerRows[0].TeamMemberRole, 'Prior functional TeamMemberRole should be cleared when becoming Owner');
+    }
+
+    // CIBGLOBALD-4868: an Opportunity update that leaves OwnerId untouched exits early without
+    // altering existing OpportunityTeamMember records.
+    @isTest
+    public static void testSyncOwnerAsOpportunityTeamMember_UnchangedOwner_KeepsExistingTeamMember() {
+        Opportunity opp = [SELECT Id, Name, OwnerId FROM Opportunity LIMIT 1];
+
+        Test.startTest();
+        opp.Name = 'Updated Name Without Owner Change';
+        update opp;
+        Test.stopTest();
+
+        List<OpportunityTeamMember> ownerRows = [
+            SELECT Id, TeamMemberRole
+            FROM OpportunityTeamMember
+            WHERE OpportunityId = :opp.Id AND UserId = :opp.OwnerId
+        ];
+
+        Assert.areEqual(1, ownerRows.size(), 'The Owner OpportunityTeamMember row should remain untouched when OwnerId does not change');
+        Assert.isNull(ownerRows[0].TeamMemberRole, 'TeamMemberRole should remain blank');
     }
 }
