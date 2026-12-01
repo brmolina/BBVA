@@ -1,5 +1,7 @@
 public without sharing class DMT_OpportunityTriggerHandler {
 
+    private static final String ENTIFIC_ES = 'ES';
+
     //SINGLETON PATTERN
     private static DMT_OpportunityTriggerHandler instance;
     public static DMT_OpportunityTriggerHandler getInstance() { //NOSONAR
@@ -94,6 +96,23 @@ public without sharing class DMT_OpportunityTriggerHandler {
     }
 
     /**
+     * Keeps Booking EFAN aligned with Booking Country for non-ES opportunities.
+     * Runs in before update so values are persisted in the same DML transaction.
+     */
+    public void syncBookingEFANWithBookingCountryForNonEs(List<Opportunity> newOpps) {
+        if (newOpps == null || newOpps.isEmpty()) {
+            return;
+        }
+
+        for (Opportunity opp : newOpps) {
+            if (opp == null || opp.Entific__c == ENTIFIC_ES) {
+                continue;
+            }
+            opp.DMT_Booking_EFAN__c = opp.DMT_branch_id_c__c;
+        }
+    }
+
+    /**
      * @description Bloquea el cierre de oportunidades que tengan Prospect_Subsidiary seleccionada en la multiholder
      */
     public void blockClosedWonWithProspectInMultiholder(List<Opportunity> triggerNew, Map<Id, Opportunity> triggerOldMap) {        
@@ -144,6 +163,129 @@ public without sharing class DMT_OpportunityTriggerHandler {
             DMT_AsyncOrchestrator.enqueue(new DMT_OppXSellPayload(oppIdsForXSell));
         }
     }
+
+    /**
+     * @description Identifies newly inserted Opportunities that need DMT_Group_Name__c /
+     * DMT_Main_Holder_Name__c computed for the first time, and enqueues the async payload for
+     * the Orchestrator. Without this, Opportunities that never get a Custom_Association_Opportunity__c
+     * created for them (e.g. Subsidiary clients) would keep both fields blank forever, since
+     * DMT_OpportunityGroupHolderService is otherwise only invoked by DMT_CustomAssocOppTrigger.
+     * @param newOpps List of newly inserted Opportunities (Trigger.new)
+     */
+    public void enqueueGroupHolderNameSync(List<Opportunity> newOpps) {
+        Set<Id> oppIdsForGroupHolderSync = new Set<Id>();
+        for (Opportunity opp : newOpps) {
+            if (opp.AccountId != null) {
+                oppIdsForGroupHolderSync.add(opp.Id);
+            }
+        }
+
+        if (!oppIdsForGroupHolderSync.isEmpty()) {
+            DMT_AsyncOrchestrator.enqueue(new DMT_OppGroupHolderSyncPayload(oppIdsForGroupHolderSync));
+        }
+    }
+
+    /**
+     * @description CIBGLOBALD-4868: Mantiene sincronizado el Owner de la Opportunity DMT como
+     * OpportunityTeamMember. Invocado desde Opportunity.trigger (after insert / after update)
+     * solo para rtDevName == 'DMT_Opportunity'. A propósito NO se asigna ningún valor a
+     * TeamMemberRole (se deja vacío siempre para la fila del Owner, tanto al crear un registro
+     * nuevo como al vaciar uno ya existente), para no depender de añadir el valor 'Owner' al
+     * picklist de TeamMemberRole en el entorno, y para poder diferenciar visualmente la fila del
+     * Owner (rol vacío) de una fila de un Team Member con rol funcional real asignado.
+     * El Owner anterior pierde su registro de Team Member.
+     * @param newOpps List of Opportunities (Trigger.new)
+     * @param oldOppMap Trigger.oldMap, or null on insert
+     */
+    public void syncOwnerAsOpportunityTeamMember(List<Opportunity> newOpps, Map<Id, Opportunity> oldOppMap) {
+        Map<Id, Id> oppIdToNewOwner = new Map<Id, Id>();
+        Map<Id, Id> oppIdToOldOwner = new Map<Id, Id>();
+
+        for (Opportunity opp : newOpps) {
+            if (opp.OwnerId == null) {
+                continue;
+            }
+            Opportunity oldOpp = (oldOppMap != null) ? oldOppMap.get(opp.Id) : null;
+            Boolean isNew = (oldOpp == null);
+            Boolean ownerChanged = (oldOpp != null && oldOpp.OwnerId != opp.OwnerId);
+            if (isNew || ownerChanged) {
+                oppIdToNewOwner.put(opp.Id, opp.OwnerId);
+                if (oldOpp != null && oldOpp.OwnerId != null) {
+                    oppIdToOldOwner.put(opp.Id, oldOpp.OwnerId);
+                }
+            }
+        }
+
+        if (oppIdToNewOwner.isEmpty()) {
+            return;
+        }
+
+        // Team members ya existentes en estas Opportunities, para no duplicar y para localizar al Owner anterior.
+        Map<Id, List<OpportunityTeamMember>> existingByOpp = new Map<Id, List<OpportunityTeamMember>>();
+        for (OpportunityTeamMember otm : [
+            SELECT Id, OpportunityId, UserId, TeamMemberRole
+            FROM OpportunityTeamMember
+            WHERE OpportunityId IN :oppIdToNewOwner.keySet()
+        ]) {
+            if (!existingByOpp.containsKey(otm.OpportunityId)) {
+                existingByOpp.put(otm.OpportunityId, new List<OpportunityTeamMember>());
+            }
+            existingByOpp.get(otm.OpportunityId).add(otm);
+        }
+
+        List<OpportunityTeamMember> toDelete = new List<OpportunityTeamMember>();
+        List<OpportunityTeamMember> toInsert = new List<OpportunityTeamMember>();
+        List<OpportunityTeamMember> toUpdate = new List<OpportunityTeamMember>();
+
+        for (Id oppId : oppIdToNewOwner.keySet()) {
+            Id newOwnerId = oppIdToNewOwner.get(oppId);
+            Id oldOwnerId = oppIdToOldOwner.get(oppId);
+            List<OpportunityTeamMember> existing = existingByOpp.containsKey(oppId) ? existingByOpp.get(oppId) : new List<OpportunityTeamMember>();
+
+            OpportunityTeamMember newOwnerRow;
+            OpportunityTeamMember previousOwnerRow;
+
+            for (OpportunityTeamMember otm : existing) {
+                if (otm.UserId == newOwnerId) {
+                    newOwnerRow = otm;
+                } else if (oldOwnerId != null && otm.UserId == oldOwnerId) {
+                    previousOwnerRow = otm;
+                }
+            }
+
+            if (previousOwnerRow != null) {
+                toDelete.add(previousOwnerRow); // CIBGLOBALD-4868: el Owner anterior deja de estar en el equipo
+            }
+
+            if (newOwnerRow != null) {
+                if (newOwnerRow.TeamMemberRole != null) {
+                    newOwnerRow.TeamMemberRole = null; // CIBGLOBALD-4868: ya era Team Member -> se vacía el rol, sin duplicar
+                    toUpdate.add(newOwnerRow);
+                }
+            } else {
+                toInsert.add(new OpportunityTeamMember(
+                    OpportunityId = oppId,
+                    UserId = newOwnerId
+                    // CIBGLOBALD-4868: TeamMemberRole se deja sin asignar a propósito (no requiere el valor 'Owner' en el picklist)
+                ));
+            }
+        }
+
+        try {
+            if (!toDelete.isEmpty()) {
+                delete toDelete;
+            }
+            if (!toInsert.isEmpty()) {
+                insert toInsert;
+            }
+            if (!toUpdate.isEmpty()) {
+                update toUpdate;
+            }
+        } catch (Exception e) {
+            DES_Exception_Utils.logException(e, 'DMT_OpportunityTriggerHandler', 'syncOwnerAsOpportunityTeamMember', 'DMT', '');
+        }
+    }
+
     /**
      * @description Called in AFTER UPDATE trigger.
      * Detects when a DMT_Opportunity moves to a closing stage (Closed Won / Closed Lost)
@@ -415,29 +557,7 @@ public without sharing class DMT_OpportunityTriggerHandler {
         return false;
     }
 
-    /**
-     * @description metodo de prueba para enviar opportunities a Clan sin tener que cumplir la logica del metodo checkReadyToCloseIBF.
-     */
-    @AuraEnabled
-    public static void sendToClan(Id opportunityId) {
-        Opportunity opp = [
-            SELECT Id, StageName
-            FROM Opportunity
-            WHERE Id = :opportunityId
-            LIMIT 1
-        ];
-        system.debug('sendToClan opp:' + opp.Id);
 
-        DMT_AsyncOrchestrator.enqueue(
-            new DMT_DynamicMapperPayload(
-                opp.Id,
-                'DMT_Opportunity_RTC_To_Clan',
-                opp.StageName
-            )
-        );
-        DMT_AsyncOrchestrator.flush();
-
-    }
     /**
      * CIBGLOBALD-3757 Dynamically Verify that the opportunities meet the necessary requirements to be submitted to GTB.
      * Se comenta para unificar logica de IB&F con GTB en el metodo processOpportunityIntegrations
@@ -476,7 +596,7 @@ public without sharing class DMT_OpportunityTriggerHandler {
         DMT_AsyncOrchestrator.enqueue(
             new DMT_DynamicMapperPayload(
                 opp.Id,
-                'DMT_Opportunity_GTB',
+                'DMT_Opportunity_Integrations',
                 opp.StageName
             )
         );
@@ -555,12 +675,25 @@ public without sharing class DMT_OpportunityTriggerHandler {
             Set<Id> draftExitOppIds = new Set<Id>();
             Set<Id> approvalEntryOppIds = new Set<Id>();
             Set<Id> readyToCloseEditOppIds = new Set<Id>();
+            // Changes been made for CIBGLOBALD-4794 v2: Detect Approval Template saves through the Opportunity change stamp.
+            String approvalTemplateChangeFieldName = 'DMT_Opp_Approval_Template_Change__c';
+            Boolean hasApprovalTemplateChangeField = Schema.SObjectType.Opportunity.fields.getMap()
+                .containsKey(approvalTemplateChangeFieldName);
 
             for (Opportunity opp : newOpps) {
                 if (opp.RecordTypeId != dmtOppRTId) {
                     continue;
                 }
                 Opportunity oldOpp = oldOppMap.get(opp.Id);
+
+                // Changes been made for CIBGLOBALD-4794 v2: Skip restart checkpoints when Approval Template changed the Opportunity stamp.
+                if (hasApprovalTemplateChangeField) {
+                    String oldApprovalTemplateChange = (String) oldOpp.get(approvalTemplateChangeFieldName);
+                    String newApprovalTemplateChange = (String) opp.get(approvalTemplateChangeFieldName);
+                    if (oldApprovalTemplateChange != newApprovalTemplateChange) {
+                        continue;
+                    }
+                }
 
                 if (oldOpp.StageName == DMT_Constants.DRAFT && opp.StageName == DMT_Constants.PROPOSAL && oldOpp.DMT_DateToProposal__c != null) {
                     draftExitOppIds.add(opp.Id);
@@ -633,6 +766,16 @@ public without sharing class DMT_OpportunityTriggerHandler {
         } catch (Exception e) {
             logRestartFailure(e, 'Opportunity', 'restartApprovalTasksForOpportunities');
         }
+    }
+
+    /**
+     * CIBGLOBALD-5134 - Before delete: deletes the Participants (DMT_TeamMember__c) of the deleted DMT Opportunities
+     * (DMT_TeamMember_Service), while Opportunity__c still points to them (the lookup is SetNull).
+     */
+    public void deleteParticipantsOfDeletedOpportunities(List<Opportunity> oldOpps) {
+        DMT_TeamMember_Service.deleteParticipantsOfOpportunities(oldOpps);
+        // CIBGLOBALD-5134 - One flush at the end of the delete context (only DMT code of the DMT Opportunity delete)
+        DMT_AsyncOrchestrator.flush();
     }
 
     private static void logRestartFailure(Exception e, String objectName, String methodName) {

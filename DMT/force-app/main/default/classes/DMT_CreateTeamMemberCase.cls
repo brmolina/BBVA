@@ -45,10 +45,14 @@ public without sharing class DMT_CreateTeamMemberCase implements Queueable {
                 );
             }
         }
+        // CIBGLOBALD-5134 - One flush after the loop (synchronous path inside an async context): one job for every Case
+        DMT_AsyncOrchestrator.flush();
     }
 
     public void execute(QueueableContext context) {
         processCase(this.caseId, this.sanctionEdit);
+        // CIBGLOBALD-5134 - One flush at the end of the Queueable: one job for every log enqueued by processCase
+        DMT_AsyncOrchestrator.flush();
     }
 
     private static void processCase(Id caseId, Boolean sanctionEdit) {
@@ -57,7 +61,7 @@ public without sharing class DMT_CreateTeamMemberCase implements Queueable {
                 SELECT Id, DMT_Line__c, opportunity_id__c, OwnerId, DMT_Passport_Sanction__c
                 FROM Case
                 WHERE Id = :caseId
-                WITH USER_MODE
+                WITH SYSTEM_MODE // CIBGLOBALD-5134
                 LIMIT 1
             ];
 
@@ -73,7 +77,7 @@ public without sharing class DMT_CreateTeamMemberCase implements Queueable {
                 SELECT DeveloperName, Name
                 FROM Group
                 WHERE Id = :caseRecord.OwnerId
-                WITH USER_MODE
+                WITH SYSTEM_MODE // CIBGLOBALD-5134
                 LIMIT 1
             ];
 
@@ -81,7 +85,7 @@ public without sharing class DMT_CreateTeamMemberCase implements Queueable {
                 SELECT Id, DMT_Group__c, DMT_ApproverType__r.Name
                 FROM DMT_Approver__c
                 WHERE DMT_Group__c = :caseOwner.DeveloperName
-                WITH USER_MODE
+                WITH SYSTEM_MODE // CIBGLOBALD-5134
                 LIMIT 1
             ];
 
@@ -96,12 +100,14 @@ public without sharing class DMT_CreateTeamMemberCase implements Queueable {
                 FROM DMT_Approver_Member__c
                 WHERE DMT_Approver__c = :approver.Id
                 AND DMT_User__r.IsActive = true
-                WITH USER_MODE
+                WITH SYSTEM_MODE // CIBGLOBALD-5134
             ];
 
             if (approverMembers.isEmpty()) {
                 return;
             }
+
+            lockParentRecords(caseRecord); // CIBGLOBALD-5134
 
             Set<Id> existingTeamMemberUsersByLine = new Set<Id>();
             Set<Id> existingTeamMemberUsersByOpportunity = new Set<Id>();
@@ -125,7 +131,7 @@ public without sharing class DMT_CreateTeamMemberCase implements Queueable {
                            Line__c, Opportunity__c, Line__r.Status__c
                     FROM DMT_TeamMember__c
                     WHERE Opportunity__c = :caseRecord.opportunity_id__c
-                    WITH USER_MODE
+                    WITH SYSTEM_MODE // CIBGLOBALD-5134
                 ];
 
                 for (DMT_TeamMember__c tm : teamMembersOpportunity) {
@@ -162,7 +168,7 @@ public without sharing class DMT_CreateTeamMemberCase implements Queueable {
                     }
 
                     if (!lineMembersToUpdate.isEmpty()) {
-                        update lineMembersToUpdate;
+                        update as system lineMembersToUpdate; // CIBGLOBALD-5134
                     }
                 }
 
@@ -186,7 +192,7 @@ public without sharing class DMT_CreateTeamMemberCase implements Queueable {
                     }
 
                     if (!oppMembersToUpdate.isEmpty()) {
-                        update oppMembersToUpdate;
+                        update as system oppMembersToUpdate; // CIBGLOBALD-5134
                     }
                 }
             }
@@ -253,7 +259,7 @@ public without sharing class DMT_CreateTeamMemberCase implements Queueable {
             }
 
             if (!newTeamMembers.isEmpty()) {
-                insert newTeamMembers;
+                insert as system newTeamMembers; // CIBGLOBALD-5134
             }
 
         } catch (Exception e) {
@@ -268,8 +274,37 @@ public without sharing class DMT_CreateTeamMemberCase implements Queueable {
                 'Case/TeamMember'
             );
 
-            DMT_AsyncOrchestrator.enqueue(errorPayload);
-            DMT_AsyncOrchestrator.flush();
+            DMT_AsyncOrchestrator.enqueue(errorPayload); // CIBGLOBALD-5134 - flushed once by the entry point (execute / createTeamMemberCase)
+        }
+    }
+
+    /**
+     * CIBGLOBALD-5134 - Locks the Line and the Opportunity of the Case (FOR UPDATE) before reading their Participants.
+     * Several Cases of the same record start together (one Queueable each); without the lock every Queueable reads the
+     * Participants before the others insert theirs and the same user is added twice. With the lock the next Queueable
+     * waits until this transaction commits and then finds the Participants by user. Always Line first, then Opportunity,
+     * so two transactions never wait on each other. If the record stays locked past the platform wait time the
+     * Queueable carries on without the lock (behaviour before this change) instead of failing.
+     */
+    private static void lockParentRecords(Case caseRecord) {
+        try {
+            if (caseRecord.DMT_Line__c != null) {
+                List<DMT_Line__c> lockedLines = [SELECT Id FROM DMT_Line__c WHERE Id = :caseRecord.DMT_Line__c WITH SYSTEM_MODE FOR UPDATE];
+            }
+            if (caseRecord.opportunity_id__c != null) {
+                List<Opportunity> lockedOpportunities = [SELECT Id FROM Opportunity WHERE Id = :caseRecord.opportunity_id__c WITH SYSTEM_MODE FOR UPDATE];
+            }
+        } catch (QueryException e) {
+            DMT_AsyncOrchestrator.enqueue(new DMT_LogExceptionPayload(
+                e.getMessage(),
+                e.getStackTraceString(),
+                e.getLineNumber(),
+                e.getTypeName(),
+                'DMT_CreateTeamMemberCase',
+                'lockParentRecords',
+                'DMT',
+                'Case/TeamMember'
+            ));
         }
     }
 }

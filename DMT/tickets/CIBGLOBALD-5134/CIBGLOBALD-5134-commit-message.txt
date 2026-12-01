@@ -1,0 +1,12 @@
+CIBGLOBALD-5134 - Approvers admin without the 50,000 rows error, approver Participants on Lines and Opportunities, Participants deleted with their parent
+
+- DMT_CreateTeamMemberApprover: reads only the Participants of the added/removed users on the Lines and Opportunities of the queue approval Cases (null Ids left out: cause of the 50,000 rows error and of Participants with no Line and no Opportunity). Adds a Read approver Participant on every Line and Opportunity, open or closed Cases, named after the user, active users only, record + user key (no duplicates). Removal deletes every non-All row, now also on Opportunities. System mode, logs via DMT_LogExceptionPayload.
+- DMT_CreateTeamMemberCase: locks the Line and Opportunity (FOR UPDATE) before reading Participants, so Cases started together no longer add the same user twice. Queries and DML in system mode. One DMT_AsyncOrchestrator flush per transaction.
+- New DMT_TeamMember_Service: deletes the Participants of deleted Lines and DMT Opportunities in before delete (lookups are SetNull). Called from DMT_Line_TriggerHandler.beforeDelete -> DMT_Line_Helper and from the DMT block of Opportunity.trigger -> DMT_OpportunityTriggerHandler.
+- dmt_line_trigger: before delete event. Opportunity.trigger: record type taken from Trigger.old in before delete; DMT block calls the handler on delete.
+- DMT_TeamMember_Selector (without sharing, system mode): getTeamMembersByRecordsAndUsers, getTeamMembersOrphanedByDelete; removed unused getTeamMemberLinesApprover and getTeamMemberLinesBaseInCaseLines.
+- DMT_User_Selector: getActiveUsersByIds. New DMT_User_Selector_Test.
+- Tests: DMT_CreateTeamMemberApprover_Test (add/remove on Lines and Opportunities, inactive user, Assert class), new DMT_TeamMember_Service_Test.
+- Permission sets ConsultationIT, DMT_Access, DMT_CommercialActivity: classAccesses DMT_TeamMember_Service.
+
+Touches common elements: Opportunity.trigger and ConsultationIT permission set - ANS notification required.

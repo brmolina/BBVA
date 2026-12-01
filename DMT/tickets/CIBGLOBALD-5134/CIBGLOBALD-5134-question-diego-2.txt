@@ -1,0 +1,7 @@
+Me quedan dos puntos, el resto lo tengo claro.
+
+Lo que entiendo de tus respuestas: al añadir un user a un Approver se le crea Participant en todas las Lines y Opportunities con un Case de ese Approver, abierto o cerrado (en DMTPRE2 todos los Case son del record type Approval y siguen siendo del queue aunque estén Finished, así que es la query actual con el filtro de Line y Opportunity separado). Hoy solo se hace para Lines; con esto se añaden también las Opportunities. La pantalla no se toca: los Participants duplicados vienen del Apex, no de ella.
+
+1. Nivel de acceso del Participant (el campo AccessLevel__c del registro DMT_TeamMember__c, no permisos sobre la pantalla). Hoy el admin crea siempre AccessLevel Read y Team_Role approver. Propuesta: mantener Read, y si el user ya tiene un Participant en ese registro con Edit o All no se toca, para no bajarle el acceso. ¿OK?
+
+2. Al quitar un user de un Approver, hoy se borra cualquier Participant suyo en esas Lines salvo los de AccessLevel All, aunque lo tenga por otro motivo (coverage team, otro Approver, propietario). Con el cambio esto se aplicaría también a todas las Opportunities y operaciones pasadas. Propuesta: borrar solo los Participants con Team_Role approver y AccessLevel Read, y no borrarlo si el user sigue en otro Approver con Case en ese mismo registro. ¿OK o lo dejamos como hoy?

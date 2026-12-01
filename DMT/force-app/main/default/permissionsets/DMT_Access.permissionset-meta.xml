@@ -1628,6 +1628,7 @@
         <apexClass>User_Helper</apexClass>
         <enabled>true</enabled>
     </classAccesses>
+    <classAccesses><apexClass>DMT_TeamMember_Service</apexClass><enabled>true</enabled></classAccesses>
     <customMetadataTypeAccesses>
         <enabled>true</enabled>
         <name>DES_User_Roles__mdt</name>
@@ -7245,6 +7246,21 @@
     </fieldPermissions>
     <fieldPermissions>
         <editable>true</editable>
+        <field>DMT_Consolidated_Line__c.DMT_CSA_Contract__c</field>
+        <readable>true</readable>
+    </fieldPermissions>
+    <fieldPermissions>
+        <editable>true</editable>
+        <field>DMT_Consolidated_Line__c.DMT_GMRA_Contract__c</field>
+        <readable>true</readable>
+    </fieldPermissions>
+    <fieldPermissions>
+        <editable>true</editable>
+        <field>DMT_Consolidated_Line__c.DMT_GMSLA_Contract__c</field>
+        <readable>true</readable>
+    </fieldPermissions>
+    <fieldPermissions>
+        <editable>true</editable>
         <field>DMT_Consolidated_Line__c.DMT_Parent_Line__c</field>
         <readable>true</readable>
     </fieldPermissions>
@@ -9100,6 +9116,16 @@
     </fieldPermissions>
     <fieldPermissions>
         <editable>true</editable>
+        <field>DMT_Opportunity_Client__c.DMT_Sector_Head_2_LKP__c</field>
+        <readable>true</readable>
+    </fieldPermissions>
+    <fieldPermissions>
+        <editable>true</editable>
+        <field>DMT_Opportunity_Client__c.DMT_Sector_Head_LKP__c</field>
+        <readable>true</readable>
+    </fieldPermissions>
+    <fieldPermissions>
+        <editable>true</editable>
         <field>DMT_Opportunity_Client__c.DMT_Sector_Head__c</field>
         <readable>true</readable>
     </fieldPermissions>
@@ -9111,6 +9137,11 @@
     <fieldPermissions>
         <editable>true</editable>
         <field>DMT_Opportunity_Client__c.DMT_Security_Package__c</field>
+        <readable>true</readable>
+    </fieldPermissions>
+    <fieldPermissions>
+        <editable>true</editable>
+        <field>DMT_Opportunity_Client__c.DMT_Show_PAWIF_Feature__c</field>
         <readable>true</readable>
     </fieldPermissions>
     <fieldPermissions>

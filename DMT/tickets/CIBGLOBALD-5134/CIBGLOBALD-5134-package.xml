@@ -1,0 +1,26 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<Package xmlns="http://soap.sforce.com/2006/04/metadata">
+    <!-- Order: selectors first, then the service and the callers, triggers last, tests at the end.
+         DMT_TeamMember_Selector, DMT_TeamMember_Service and DMT_CreateTeamMemberApprover go in the SAME deploy: the selector
+         drops getTeamMemberLinesBaseInCaseLines, which the old approver class calls -->
+    <types>
+        <members>DMT_User_Selector</members>
+        <members>DMT_TeamMember_Selector</members>
+        <members>DMT_TeamMember_Service</members>
+        <members>DMT_CreateTeamMemberApprover</members>
+        <members>DMT_CreateTeamMemberCase</members>
+        <members>DMT_Line_Helper</members>
+        <members>DMT_Line_TriggerHandler</members>
+        <members>DMT_OpportunityTriggerHandler</members>
+        <members>DMT_CreateTeamMemberApprover_Test</members>
+        <members>DMT_TeamMember_Service_Test</members>
+        <members>DMT_User_Selector_Test</members>
+        <name>ApexClass</name>
+    </types>
+    <types>
+        <members>dmt_line_trigger</members>
+        <members>Opportunity</members>
+        <name>ApexTrigger</name>
+    </types>
+    <version>65.0</version>
+</Package>

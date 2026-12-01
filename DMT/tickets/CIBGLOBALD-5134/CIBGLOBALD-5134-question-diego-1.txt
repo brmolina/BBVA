@@ -1,0 +1,104 @@
+CIBGLOBALD-5134 (DMT Approvers Admin / Participants). He revisado el código actual en DEV y los datos de DMTPRE2. Te paso lo que hay hoy y mis propuestas, con opciones, pros, contras y deuda técnica, para que decidas.
+
+1. Causa del límite de 50.000 rows
+
+DMT_CreateTeamMemberApprover recoge todos los Case cuyo owner es la queue del Approver (sin filtro de status, también cerrados) y monta la lista de Line Ids con Case.DMT_Line__c. Los Case de Opportunity tienen DMT_Line__c vacío, así que la lista lleva un null, y la query de DMT_TeamMember_Selector.getTeamMemberLinesBaseInCaseLines (Line__c IN :linesIds) devuelve TODOS los Participants con Line__c vacío de la org: todos los de Opportunity más los huérfanos. Comprobado en DEV con Apex anónimo: una lista con solo null devuelve 2.587 rows. En DMTPRE2 serían 9.067 por ejecución y el número crece con la org.
+
+2. Datos actuales en DMTPRE2 (18.033 Participants)
+
+- Duplicados mismo user + misma Line: 790 grupos (1.559 rows de más). 363 de esos grupos mezclan Read y Edit.
+- Duplicados mismo user + misma Opportunity: 624 grupos (1.124 rows de más).
+- El 95% de los duplicados se crearon con menos de 10 segundos de diferencia: vienen de la misma transacción o de procesos concurrentes, no de ejecuciones repetidas del admin.
+- Huérfanos (sin Line ni Opportunity): 646. 645 se modificaron después de crearse: Line__c y Opportunity__c son Lookup con SetNull, así que al borrar la Line u Opportunity el Participant se queda vacío.
+- 167 Participants de users inactivos.
+
+3. Quién crea o modifica Participants hoy (verificado en la org)
+
+Apex:
+- DMT_CreateTeamMemberApprover (Flow DMT_Approvers_Admin_Screen): solo trata Lines, ignora Opportunities, siempre Read y role approver, no informa DMT_ApprovalEdit__c, no filtra users inactivos, Name queda vacío, borra solo uno de los duplicados.
+- DMT_CreateTeamMemberCase (Case_After_Trigger_Flow, la llama dos veces, y DMT_After_Task_Trigger): un Queueable por Case, comprueba y luego inserta sin lock. Cuando arrancan varios Case de la misma operación a la vez, cada uno inserta el suyo. Origen de los duplicados approver + approver (447 en Line, 265 en Opportunity).
+- DMT_AssignParticipantsByUO (AfterCreateLine, AfterCreateOpportunity): bien hecho, clave record + user y sube Read a Edit en vez de insertar.
+- DMT_BulkImportOuParticipantsBatch: bien hecho, misma idea de clave (solo Line).
+- DMT_cloneParticipantForLineFromFlow (DMT_Clone_Line): deduplica solo por user y se queda con el primero, aunque el duplicado tenga más permisos.
+- DMT_RenewLineService, DMT_OpportunityCloneUtil (borra e inserta), DMT_OpportunityDeleteUtil (borra los Participants que le pasa el Flow DMT_DeleteOpportunity).
+
+Flows:
+- AfterCreateLine y AfterCreateOpportunity: añaden el coverage team recorriendo clients x client team sin comprobar clave. Hay grupos con 30 copias del mismo user creadas en el mismo minuto.
+- DMT_CreateLineFROMOppFeature y DMT_CreateLineFromOPPApproval (inactivo): copian Participants de la Opportunity a la Line.
+- DMT_After_Task_Trigger: cambia AccessLevel__c y DMT_ApprovalEdit__c.
+- DMT_DeleteGodLines y DMT_DeleteOpportunity: borran Participants, pero solo si se borra por esos Flows; cualquier otro borrado deja huérfanos.
+- AfterTriggerLineShare / DeleteTriggerLineShare (sobre DMT_TeamMember__c): crean y quitan shares; cada duplicado genera trabajo de sharing extra.
+
+La regla de qué permiso le toca a cada Participant está repartida en al menos 5 sitios distintos (DMT_CreateTeamMemberApprover, DMT_CreateTeamMemberCase, DMT_AssignParticipantsByUO, DMT_BulkImportOuParticipantsBatch, DMT_After_Task_Trigger) y no coinciden entre ellos.
+
+4. Pantalla Approvers (pestaña Approvers de la app page DMT Configuration, FlexiPage Approvers_Management)
+
+Comprobado en DEV y en DMTPRE2, todo activo:
+- La pestaña ejecuta el Flow DMT_Approvers_Admin_Screen (versión activa 4).
+- La edición de miembros dentro del Flow sigue siendo un FlexCard: adminMemberApprover (versión activa 24, compilado como cfAdminMemberApprover), que envuelve los LWC customDatatableInterveners, dmt_selectlabel_flexcard y dmt_datatable_copy_paste. No está migrado.
+- El FlexCard carga datos con la Integration Procedure Approver_ApproverViewConfigurations y el botón Save llama a la Integration Procedure ApproverAdmin_members (versión activa 10), que BORRA todos los DMT_Approver_Member__c del Approver y los vuelve a crear con el DataRaptor DmtDpApproverMember (y actualiza el Approver con DmtDpApprover).
+- Después el Flow borra y vuelve a crear todos los GroupMember de la queue (InvokeGroupMemberDeletion / InvokeGroupMemberAction, con callout=true para ejecutarse en otra transacción y evitar el mixed DML) y llama a DMT_CreateTeamMemberApprover comparando la lista de antes y la de después.
+
+Consecuencias: en cada guardado se borran y recrean todos los Approver Members y todos los GroupMember aunque no cambie nada (recalculo de sharing de la queue cada vez), la lógica está repartida entre Flow, FlexCard, dos Integration Procedures, DataRaptors y Apex, y el guardado no es atómico (los Approver Members, los GroupMember y los Participants se guardan en pasos separados; si falla uno, los otros quedan guardados).
+
+5. Propuestas
+
+P1. Query de DMT_CreateTeamMemberApprover
+Propuesta: quitar los nulls, separar Line y Opportunity, considerar solo los Case de operaciones vigentes y traer solo los Participants de los users del Approver (User__c IN usuarios del grupo) sobre esos Ids. El volumen pasa a depender solo de las operaciones del grupo, nunca del total de la org ni de los huérfanos. Reutilizar DMT_TeamMember_Selector con una sobrecarga que reciba los users, sin crear otra query sobre las mismas rows.
+Pros: corrige el error de 50.000 rows por sí sola, bajo riesgo.
+Contras: ninguno relevante.
+Deuda técnica si solo se hace esto: los duplicados y huérfanos se siguen generando desde los otros procesos.
+
+P2. Huérfanos al borrar Line u Opportunity
+Opción A - Trigger en los dos objetos: añadir before delete a dmt_line_trigger (DMT, sin ANS) y la lógica de borrado de Participants en el trigger Opportunity, llamando a un método DMT. El trigger Opportunity es el compartido de Global Desktop, así que pasa por ANS. Además hay que tenerlo en cuenta: en delete ese trigger nunca entra en la rama DMT, porque calcula el record type con Trigger.new, que está vacío en delete; habría que filtrar por Trigger.old.
+   Pros: cubre cualquier forma de borrado (botón estándar, Flow, Apex, data loader). Misma solución en los dos objetos.
+   Contras: toca un trigger compartido (ANS, SLA) y su lógica de record type.
+Opción B - dmt_line_trigger para Line y un Flow before delete DMT sobre Opportunity (record type DMT Opportunity).
+   Pros: no toca el trigger compartido.
+   Contras: mezcla trigger y Flow para lo mismo; crear algo sobre Opportunity sigue siendo elemento compartido, posiblemente ANS de nivel bajo.
+   Deuda técnica: dos mecanismos distintos para la misma regla.
+Opción C - No cambiar nada en el borrado y limpiar periódicamente con un batch.
+   Pros: no toca triggers.
+   Contras: los huérfanos se siguen creando entre ejecuciones.
+Recomendación: Opción A. Con P1 aplicado, los huérfanos ya no afectan al rendimiento, pero con A dejan de existir.
+
+P3. Duplicados y unificación de la creación/actualización de Participants
+Opción 1 - Solo arreglar DMT_CreateTeamMemberApprover y DMT_CreateTeamMemberCase con la clave record + user.
+   Pros: poco riesgo y poco esfuerzo.
+   Contras: no cubre los Flows de coverage team ni los clones, que generan la mayoría de duplicados de coverage team.
+   Deuda técnica: los duplicados siguen apareciendo y la limpieza habría que repetirla; la regla de permisos sigue repartida.
+Opción 2 - Servicio central DMT_TeamMember_Service: upsert por clave record + user, una sola regla de permisos (gana el más alto: All > Edit > Read, DMT_ApprovalEdit__c se conserva si alguno lo tiene), carga de existentes en una query. Se basa en la lógica que ya tienen DMT_AssignParticipantsByUO y DMT_BulkImportOuParticipantsBatch. Migrar a él todos los writers Apex y que los Flows de coverage team llamen a una invocable del servicio en vez de Create Records.
+   Pros: elimina el origen de los duplicados dentro de cada transacción, una única regla de permisos, reutiliza código que ya funciona.
+   Contras: más superficie de regresión (creación de Line y Opportunity, clone, renew, procesos de otros compañeros) y más pruebas.
+   Deuda técnica: no cubre la concurrencia entre Queueables (dos transacciones a la vez siguen pudiendo insertar el mismo Participant).
+Opción 3 - Opción 2 más un campo Text único (External Id) DMT_UniqueKey__c rellenado por un nuevo trigger before insert/update de DMT_TeamMember__c, y todos los writers con upsert sobre ese campo.
+   Pros: la única protección real contra concurrencia, la base de datos rechaza el duplicado.
+   Contras: requiere limpiar antes de activar el campo; cualquier proceso que siga insertando sin pasar por el servicio fallará con DUPLICATE_VALUE en vez de duplicar en silencio, así que todos los writers deben migrarse a la vez. Nuevo campo y nuevo trigger en el objeto.
+Opción 4 - Opción 1 o 2 más FOR UPDATE sobre la Line u Opportunity en DMT_CreateTeamMemberCase para serializar los Queueables.
+   Pros: sin cambio de modelo de datos.
+   Contras: solo protege el código que bloquea (los Flows no) y añade riesgo de UNABLE_TO_LOCK_ROW con otros procesos que actualizan la Line.
+Recomendación: Opción 3 (servicio central + clave única). Si el alcance tiene que ser menor en este ticket, Opción 2 ahora y la clave única en un ticket siguiente.
+
+P4. Limpieza de datos existentes
+Propuesta: batch DMT de un solo uso, lanzado como paso manual post deploy, que fusiona los duplicados por clave record + user quedándose con el permiso más alto y borra los huérfanos (sin Line ni Opportunity). Se ejecuta antes de activar la clave única si se elige la Opción 3 de P3.
+Alternativa: script de Apex anónimo en el paso manual.
+   Pros del batch: aguanta el volumen de cualquier entorno y se puede relanzar.
+   Contras del script: con muchos registros puede chocar con los límites de una sola transacción.
+Recomendación: batch.
+
+P5. Pantalla Approvers (Flow + FlexCard)
+Opción A - Mantener Flow y FlexCard: en el Flow calcular la diferencia y crear o borrar solo los GroupMember que cambian, y llamar a Apex una sola vez.
+   Pros: menos esfuerzo, sin rehacer pantalla.
+   Contras: el FlexCard y la Integration Procedure siguen borrando y recreando todos los Approver Members, y sigue sin ser atómico.
+   Deuda técnica: el FlexCard queda pendiente de migrar y la lógica sigue repartida entre Flow, FlexCard, Integration Procedures, DataRaptors y Apex.
+Opción B - Migrarla a un LWC con controller Apex en la misma pestaña, retirando el FlexCard adminMemberApprover, las Integration Procedures ApproverAdmin_members y Approver_ApproverViewConfigurations, sus DataRaptors y el Flow DMT_Approvers_Admin_Screen. Una única operación que calcula la diferencia de miembros, inserta o borra solo los Approver Members que cambian, actualiza GroupMember (en Queueable por mixed DML) y Participants a través del servicio de P3, con mensajes de error claros y tests unitarios.
+   Pros: más estable y mantenible, sin borrados masivos, una sola pieza testeable, va en la línea de migrar los FlexCards que siguen en uso.
+   Contras: más esfuerzo; hay que rehacer la pantalla (selección de views por tipo, tabla de miembros con access level, copiar y pegar usuarios) y probarla entera.
+Recomendación: Opción B. Si no entra en este ticket, Opción A ahora y B como ticket aparte.
+
+6. Dudas funcionales
+
+a) Qué Case cuentan como operaciones donde participa el grupo Approver: solo Case abiertos, o cualquier Case de una Line u Opportunity que siga en curso (no cerrada ni cancelada).
+b) Si el admin debe empezar a añadir y quitar también Participants de Opportunity. Hoy solo toca Lines.
+c) Qué permiso dar al añadir un miembro desde el admin: siempre Read como ahora, o la misma regla que DMT_CreateTeamMemberCase (Edit si es Risk en Line o Business en Opportunity con sanción, Read en el resto).
+d) En qué entorno salió el error de 50.000 rows. Si hay log o mensaje exacto, sirve para confirmar que no hay otra query sumando en la misma transacción.

@@ -25,6 +25,11 @@ trigger Opportunity on Opportunity (before insert,before update,before delete,af
             Schema.RecordTypeInfo rti = rtInfoMap.get(Trigger.new[0].RecordTypeId);
             rtDevName = (rti != null ? rti.getDeveloperName() : null);
         }
+        // CIBGLOBALD-5134 - Before delete has no Trigger.new: take the record type from Trigger.old so DMT Opportunities reach the DMT block (after delete unchanged)
+        else if (Trigger.isBefore && Trigger.isDelete && Trigger.old != null && Trigger.old.size() > 0) {
+            Schema.RecordTypeInfo rtiOld = Opportunity.SObjectType.getDescribe().getRecordTypeInfosById().get(Trigger.old[0].RecordTypeId);
+            rtDevName = (rtiOld != null ? rtiOld.getDeveloperName() : null);
+        }
 
         Map<Id,Opportunity> oldMapDeleteOppsNoDMT = new Map<Id,Opportunity>();
         if (Trigger.isDelete){
@@ -104,13 +109,24 @@ trigger Opportunity on Opportunity (before insert,before update,before delete,af
             }
         }else{
             if(Trigger.isUpdate) {
+            Dmt_HandlerOpp.syncBookingEFANWithBookingCountryForNonEs(trigger.new);
             Dmt_HandlerOpp.calculateAndUpdateNotionalAmounts(trigger.newMap, trigger.oldMap);
             //Dmt_HandlerOpp.validateDynamicStageChange(trigger.new, trigger.oldMap);
             Dmt_HandlerOpp.blockClosedWonWithProspectInMultiholder(trigger.new, trigger.oldMap);
             Dmt_HandlerOpp.stampDateToProposal(trigger.new, trigger.oldMap);
+            } else if (Trigger.isInsert) {
+            Dmt_HandlerOpp.syncBookingEFANWithBookingCountryForNonEs(trigger.new);
+            }
+            // CIBGLOBALD-5134 - Delete the Participants of the deleted DMT Opportunities
+            else if (Trigger.isDelete) {
+            Dmt_HandlerOpp.deleteParticipantsOfDeletedOpportunities(Trigger.old);
             }
         }
     } else if(Trigger.isAfter) {
+        // Filter DMT records individually, even in a mixed-record-type update.
+        if (Trigger.isUpdate) {
+            DMT_OperationClosureService.afterOpportunitiesUpdate(Trigger.new, Trigger.oldMap);
+        }
         if( rtDevName != 'DMT_Opportunity'){
             if(LaunchUpdateKPI.getBanKPI()==false) {
                 LaunchUpdateKPI.ActivateBanKPI();
@@ -159,15 +175,23 @@ trigger Opportunity on Opportunity (before insert,before update,before delete,af
                 DMT_CloseWonNotificationService.sendCloseWonOppNotifications(Trigger.new, Trigger.oldMap);
                 DMT_CloseWonNotificationService.sendCloseLostOppNotifications(Trigger.new, Trigger.oldMap);
                 DMT_CloseWonNotificationService.sendDraftOppNotifications(Trigger.new, Trigger.oldMap);
+                DMT_OwnerNotificationService.syncOwnerSubscriptions(Trigger.new, Trigger.oldMap); // CIBGLOBALD-4727
+                DMT_OwnerNotificationService.sendReadyToCloseOppNotifications(Trigger.new, Trigger.oldMap); // CIBGLOBALD-4727
                 dmtHandlerOpp.enqueueAutoWorkflowOnStageChange(Trigger.new, Trigger.oldMap);
                 dmtHandlerOpp.updatePassport_OppStatusChanged(Trigger.new,Trigger.oldMap);
                 dmtHandlerOpp.restartApprovalTasksOnOpportunityResubmission(Trigger.new, Trigger.oldMap);
-                System.debug('dmtHandlerOpp.checkReadyToCloseIBF: ' + Trigger.new);
-                dmtHandlerOpp.checkReadyToCloseIBF(Trigger.new, Trigger.oldMap);//CIBGLOBALD-3748
-                dmtHandlerOpp.checkOppGTB(Trigger.new, Trigger.oldMap);//CIBGLOBALD-3757
+                dmtHandlerOpp.syncOwnerAsOpportunityTeamMember(Trigger.new, Trigger.oldMap); // CIBGLOBALD-4868
+                // System.debug('dmtHandlerOpp.checkReadyToCloseIBF: ' + Trigger.new);
+                // dmtHandlerOpp.checkReadyToCloseIBF(Trigger.new, Trigger.oldMap);//CIBGLOBALD-3748
+                // dmtHandlerOpp.checkOppGTB(Trigger.new, Trigger.oldMap);//CIBGLOBALD-3757
+                dmtHandlerOpp.processOpportunityIntegrations(Trigger.new, Trigger.oldMap);//CIBGLOBALD-3757 y CIBGLOBALD-3748
+                dmtHandlerOpp.enqueueClosingIntegration(Trigger.new, Trigger.oldMap);
 
             } else if (Trigger.isInsert) {
                 dmtHandlerOpp.enqueueOppXSellGeneration(Trigger.new);
+                dmtHandlerOpp.enqueueGroupHolderNameSync(Trigger.new);
+                dmtHandlerOpp.syncOwnerAsOpportunityTeamMember(Trigger.new, null); // CIBGLOBALD-4868
+                DMT_OwnerNotificationService.syncOwnerSubscriptions(Trigger.new, null); // CIBGLOBALD-4727
             }
             
             // Single flush for the entire DMT Opportunity After context

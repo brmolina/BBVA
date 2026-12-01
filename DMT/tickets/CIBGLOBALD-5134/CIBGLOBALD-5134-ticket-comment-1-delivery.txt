@@ -1,0 +1,27 @@
+Problema
+- DMT_CreateTeamMemberApprover (invocado por el Flow DMT_Approvers_Admin_Screen, tab Configuration) leía los Participants (DMT_TeamMember__c) con Line__c IN la lista de Lines de los Case de la cola. Los Case sin Line ponían un null en esa lista y la query leía todos los Participants sin Line: en producción supera 50,000 query rows, la excepción se registraba y no se añadía ni se quitaba a nadie.
+- Además: solo Lines que ya tenían algún Participant, nunca Opportunities, Name con el Id del registro, usuarios inactivos incluidos y un Participant extra sin Line ni Opportunity (huérfano) por el grupo null. Al quitar un usuario podía borrar un Participant suyo de otra Opportunity.
+- Al borrar una Line o una Opportunity sus Participants se quedaban sin padre (lookups Line__c y Opportunity__c con SetNull).
+- Duplicados: varios Case del mismo registro arrancan a la vez (un Queueable de DMT_CreateTeamMemberCase cada uno) y todos añadían el mismo usuario.
+
+Solución
+- DMT_CreateTeamMemberApprover: toma las Lines y Opportunities de todos los Case Approval de la cola (abiertos o cerrados), sin nulls. Lee solo los Participants de los usuarios añadidos o quitados (DMT_TeamMember_Selector.getTeamMembersByRecordsAndUsers). Clave registro + usuario.
+  - Alta: un Participant por Line y por Opportunity donde el usuario no tenga ninguno. AccessLevel__c Read, Team_Role__c approver, Name = nombre del usuario. Solo usuarios activos (DMT_User_Selector.getActiveUsersByIds). Un Participant existente no se modifica.
+  - Baja: borra todos los Participants del usuario en esas Lines y Opportunities salvo AccessLevel__c All.
+- DMT_CreateTeamMemberCase: bloquea la Line y la Opportunity del Case (FOR UPDATE) antes de leer los Participants; el siguiente Queueable espera y encuentra al usuario ya creado.
+- Nueva DMT_TeamMember_Service: en before delete borra los Participants de las Lines y Opportunities DMT borradas (un Participant que sigue ligado a otra Line u Opportunity se conserva). Entradas: dmt_line_trigger (nuevo evento before delete) -> DMT_Line_TriggerHandler.beforeDelete -> DMT_Line_Helper.deleteParticipantsOfDeletedLines; Opportunity.trigger (bloque DMT, record type tomado de Trigger.old) -> DMT_OpportunityTriggerHandler.deleteParticipantsOfDeletedOpportunities. Los fallos de borrado se registran con DMT_LogExceptionPayload.
+- Todas las queries y DML de este proceso en system mode explícito (WITH SYSTEM_MODE, as system); clases without sharing. Un único flush de DMT_AsyncOrchestrator al final de cada contexto.
+- Permission sets ConsultationIT, DMT_Access y DMT_CommercialActivity: acceso a la Apex class DMT_TeamMember_Service.
+- Los huérfanos y duplicados ya existentes los limpia Diego (no forma parte del despliegue).
+
+Cómo probar
+1. Elegir un approver (DMT_Approver__c) cuya cola tenga Case Approval con Line y con Opportunity, y un usuario activo que no sea miembro:
+   SELECT DMT_Line__c, opportunity_id__c, Owner.Name FROM Case WHERE RecordType.DeveloperName = 'Approval' AND Owner.Type = 'Queue'
+2. Antes de guardar, ver sus Participants en esos registros:
+   SELECT Name, AccessLevel__c, Team_Role__c, Line__c, Opportunity__c FROM DMT_TeamMember__c WHERE User__c = '<usuario>' AND (Line__c IN (<Lines>) OR Opportunity__c IN (<Opportunities>))
+3. Tab Configuration: añadir el usuario al approver y guardar. Resultado: un Participant por cada Line y Opportunity de los Case de la cola, Name = nombre del usuario, AccessLevel__c Read, Team_Role__c approver. Sin error.
+4. Guardar de nuevo sin cambios: mismo número de filas, sin duplicados.
+5. Quitar el usuario y guardar: desaparecen sus Participants en esos registros (salvo AccessLevel__c All).
+6. Borrar una Line u Opportunity DMT de prueba: SELECT COUNT() FROM DMT_TeamMember__c WHERE Line__c = null AND Opportunity__c = null no aumenta.
+
+Test classes: DMT_CreateTeamMemberApprover_Test, DMT_TeamMember_Service_Test, DMT_User_Selector_Test, DMT_CreateTeamMemberCase_test, DMT_Line_TriggerHandler_Test.

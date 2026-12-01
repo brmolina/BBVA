@@ -23,4 +23,12 @@ public without sharing class DMT_User_Selector {
         return [SELECT ParentId FROM SetupEntityAccess WHERE SetupEntityType = 'CustomPermission' AND SetupEntityId =: customPermissionId.Id];
     }
 
+    /**
+     * CIBGLOBALD-5134 - Active users among the given Ids, with their Name (DMT_CreateTeamMemberApprover: only active users
+     * get Participants, named after the user).
+     */
+    public static List<User> getActiveUsersByIds(Set<Id> userIds) {
+        return [SELECT Id, Name FROM User WHERE Id IN :userIds AND IsActive = true WITH SYSTEM_MODE];
+    }
+
 }

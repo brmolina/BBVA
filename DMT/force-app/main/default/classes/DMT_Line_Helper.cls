@@ -10,6 +10,8 @@ public with sharing class DMT_Line_Helper{
     // Global Cache to prevent duplicate queries across helper methods
     private static Map<Id, List<DMT_Risk_Line_Term__c>> cachedRiskLineTerms = new Map<Id, List<DMT_Risk_Line_Term__c>>();
     private static Set<Id> fullyCachedLineIds = new Set<Id>();
+    private final String CORPORATES_OPTION = '1';
+    private final String IFI_OPTION = '2';
 
     private static Set<Id> collectOwnerIds(List<DMT_Line__c> lines){
         Set<Id> ownerIds = new Set<Id>();
@@ -698,6 +700,10 @@ public with sharing class DMT_Line_Helper{
         if (line.Product__c == 'Treasury Line'){
             initLine.Waiver__c = line.Waiver__c;
             initLine.g_isda_waiver_ind_type__c = line.Waiver__c;
+            initLine.DMT_CSA_Contract__c = line.DMT_CSA_Contract_Waiver__c;
+            initLine.DMT_GMRA_Contract__c = line.DMT_GMRA_Waiver__c;
+            initLine.DMT_GMSLA_Contract__c = line.DMT_GMSLA_Waiver__c;
+            initLine.DMT_layoutType__c = line.DMT_Is_IFI__c == true ? IFI_OPTION : CORPORATES_OPTION;
             initLine.gf_break_cl_dt_freq_number__c = line.Breakclause_Frequency__c != null ? Decimal.valueOf(line.Breakclause_Frequency__c) : null;
             initLine.gf_break_clause_date__c = line.First_Breakclause_Date__c;
             initLine.gf_clsfn_risk_type_internal_id__c = DMT_Constants.RSK_LVL_TREASURY;
@@ -1465,12 +1471,25 @@ public with sharing class DMT_Line_Helper{
             Set<Id> draftExitLineIds = new Set<Id>();
             Set<Id> approvalEntryLineIds = new Set<Id>();
             Set<Id> readyToCloseEditLineIds = new Set<Id>();
+            // Changes been made for CIBGLOBALD-4794 v2: Detect Approval Template saves through the Line change stamp.
+            String approvalTemplateChangeFieldName = 'DMT_Line_Approval_Template_Change__c';
+            Boolean hasApprovalTemplateChangeField = Schema.SObjectType.DMT_Line__c.fields.getMap()
+                .containsKey(approvalTemplateChangeFieldName);
 
             for (DMT_Line__c line : newLines) {
                 if (line.RecordTypeId != treasurySettlementRTId && line.RecordTypeId != otherProductsRTId) {
                     continue;
                 }
                 DMT_Line__c oldLine = oldLinesMap.get(line.Id);
+
+                // Changes been made for CIBGLOBALD-4794 v2: Skip restart checkpoints when Approval Template changed the Line stamp.
+                if (hasApprovalTemplateChangeField) {
+                    String oldApprovalTemplateChange = (String) oldLine.get(approvalTemplateChangeFieldName);
+                    String newApprovalTemplateChange = (String) line.get(approvalTemplateChangeFieldName);
+                    if (oldApprovalTemplateChange != newApprovalTemplateChange) {
+                        continue;
+                    }
+                }
 
                 if (oldLine.Status__c == DMT_Constants.DRAFT && line.Status__c == DMT_Constants.PROPOSAL && oldLine.DMT_DateToProposal__c != null) {
                     draftExitLineIds.add(line.Id);
@@ -1698,7 +1717,8 @@ public with sharing class DMT_Line_Helper{
             return new Set<Id>();
         }
 
-        Date effectiveDate = Date.today();
+        // Changes been made for CIBGLOBALD-5021 - Preserve future product start dates when closing a Sanction as Won.
+        Date today = Date.today();
         List<DMT_Risk_Line_Term__c> riskTermsToUpdate = new List<DMT_Risk_Line_Term__c>();
         Set<Id> linesWithUpdatedRiskTerms = new Set<Id>();
         for (DMT_Risk_Line_Term__c riskTerm : [
@@ -1733,6 +1753,10 @@ public with sharing class DMT_Line_Helper{
                 continue;
             }
 
+            // Changes been made for CIBGLOBALD-5021 - Rebase from the later of today and the product start date without changing its tenor.
+            Date effectiveDate = riskTerm.DMT_Start_Date__c != null && riskTerm.DMT_Start_Date__c > today
+                ? riskTerm.DMT_Start_Date__c
+                : today;
             Date newEndDate;
             try{
                 newEndDate = effectiveDate.addDays(durationDays.intValue());
@@ -2100,6 +2124,14 @@ public with sharing class DMT_Line_Helper{
             }
         }
     }
-    
+
+    /**
+     * CIBGLOBALD-5134 - Before delete (DMT_Line_TriggerHandler.beforeDelete): deletes the Participants of the deleted Lines
+     * while Line__c still points to them (the lookup is SetNull). The delete is shared with the Opportunity side
+     * (DMT_TeamMember_Service, also called from DMT_OpportunityTriggerHandler).
+     */
+    public void deleteParticipantsOfDeletedLines(Set<Id> deletedLineIds) {
+        DMT_TeamMember_Service.deleteParticipantsOfLines(deletedLineIds);
+    }
 
 }

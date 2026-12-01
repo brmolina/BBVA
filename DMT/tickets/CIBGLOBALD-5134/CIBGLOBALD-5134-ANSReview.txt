@@ -1,0 +1,18 @@
+Project: OGDCIB | Type: Story | Labels: ANSReview, GDE, N3 | Link: relates to CIBGLOBALD-5134
+
+Title:
+Opportunity – before delete en el bloque DMT de Opportunity.trigger y acceso a DMT_TeamMember_Service en ConsultationIT
+
+Contexto / necesidad funcional
+Los Participants de DMT (DMT_TeamMember__c) tienen lookups a Line y Opportunity con SetNull. Al borrar una Opportunity DMT sus Participants se quedan sin Line ni Opportunity (huérfanos) y se acumulan, lo que contribuye al error de 50,000 query rows del proceso de administración de approvers de DMT. Se necesita borrarlos en el before delete de la Opportunity, mientras el lookup todavía apunta al registro.
+
+Cambio solicitado
+1. Opportunity.trigger: en before delete, cuando no hay Trigger.new, el record type se toma de Trigger.old para que las Opportunities DMT entren en el bloque DMT. After delete y el resto de bloques no cambian.
+2. Opportunity.trigger, bloque DMT before: nueva rama Trigger.isDelete que llama a DMT_OpportunityTriggerHandler.deleteParticipantsOfDeletedOpportunities (una query y un delete por transacción, solo registros con record type DMT_Opportunity).
+3. Permission set ConsultationIT: nueva línea classAccesses para la Apex class DMT_TeamMember_Service (mismos permission sets que ya tienen DMT_TeamMember_Selector).
+
+Elementos afectados
+- Opportunity.trigger (objeto compartido Opportunity, solo contexto before delete)
+- Permission set ConsultationIT
+- Nueva Apex class DMT_TeamMember_Service
+- DMT_OpportunityTriggerHandler
