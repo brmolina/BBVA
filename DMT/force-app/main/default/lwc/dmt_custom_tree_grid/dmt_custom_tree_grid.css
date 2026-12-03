@@ -107,14 +107,16 @@ thead th {
     padding-right: 0.75rem;
 }
 
+/* CIBGLOBALD-5139 - Handle on the column border, as in lightning-datatable: the header divider itself is the drag zone and
+   turns blue on hover and while dragging (it was a separate grey line inside the label, left of the divider) */
 .resize-handle {
     background: transparent;
     border: 0;
     padding: 0;
     position: absolute;
     top: 0;
-    right: -0.35rem;
-    width: 0.7rem;
+    right: -2px;
+    width: 0.5rem;
     height: 100%;
     cursor: col-resize;
     z-index: 70;
@@ -123,16 +125,16 @@ thead th {
 .resize-handle::after {
     content: '';
     position: absolute;
-    top: 20%;
-    bottom: 20%;
-    left: 50%;
-    width: 1px;
-    transform: translateX(-50%);
-    background: #c9c9c9;
+    top: 0;
+    bottom: 0;
+    right: 0;
+    width: 2px;
+    background: transparent;
 }
 
-.resize-handle:hover::after {
-    background: #706e6b;
+.resize-handle:hover::after,
+.resize-handle_active::after {
+    background: var(--slds-g-color-accent-1, #0176d3);
 }
 
 .col-name {
@@ -369,4 +371,43 @@ tr:hover td.isSelected:hover {
 
 .column-header-wrapper .sort-icon-asc {
     transform: rotate(180deg);
+}
+/* CIBGLOBALD-5139 - Column filter button of personalised tables (Case Tasks) */
+.column-header-wrapper.has-filter {
+    padding-right: 2rem;
+}
+
+.column-filter-button {
+    position: absolute;
+    top: 50%;
+    right: 0.8rem;
+    transform: translateY(-50%);
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    width: 1.1rem;
+    height: 1.1rem;
+    padding: 0;
+    border: 0;
+    border-radius: 0.2rem;
+    background: transparent;
+    cursor: pointer;
+    opacity: 0.55;
+    z-index: 71;
+}
+
+.column-filter-button:hover,
+.column-filter-button:focus {
+    opacity: 1;
+    background: var(--slds-g-color-surface-container-3, #e5e5e5);
+}
+
+.column-filter-button_active {
+    opacity: 1;
+    background: var(--slds-g-color-accent-1, #0176d3);
+}
+
+.column-filter-button_active:hover,
+.column-filter-button_active:focus {
+    background: var(--slds-g-color-accent-2, #014486);
 }

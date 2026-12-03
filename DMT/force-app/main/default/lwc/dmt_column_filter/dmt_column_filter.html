@@ -1,0 +1,38 @@
+<template>
+    <!-- CIBGLOBALD-5139 - Column filter popover -->
+    <section class="slds-popover slds-popover_medium column-filter" role="dialog" aria-label={label} style={popoverStyle} onclick={stopClick}>
+        <header class="slds-popover__header column-filter__header">
+            <h2 class="slds-text-heading_small slds-truncate" title={label}>Filter: {label}</h2>
+        </header>
+        <div class="slds-popover__body column-filter__body">
+            <lightning-input data-id="search" type="search" label="Search values" variant="label-hidden"
+                placeholder="Search values..." value={searchTerm} onchange={handleSearch}></lightning-input>
+            <template lwc:if={hasVisibleOptions}>
+                <div class="column-filter__select-all">
+                    <lightning-input type="checkbox" label={selectAllLabel} checked={allVisibleChecked}
+                        onchange={handleSelectAll}></lightning-input>
+                </div>
+                <ul class="column-filter__list" role="listbox" aria-multiselectable="true">
+                    <template for:each={visibleOptions} for:item="option">
+                        <li key={option.key} class="column-filter__item" role="option" aria-selected={option.checked}>
+                            <lightning-input type="checkbox" data-key={option.key} checked={option.checked}
+                                label={option.label} onchange={handleOptionChange} class="column-filter__checkbox"></lightning-input>
+                            <span class="column-filter__count">{option.count}</span>
+                        </li>
+                    </template>
+                </ul>
+            </template>
+            <template lwc:else>
+                <p class="slds-text-color_weak slds-p-around_small">No values match the search.</p>
+            </template>
+            <p class="slds-text-body_small slds-text-color_weak slds-m-top_x-small">{selectionSummary}</p>
+        </div>
+        <footer class="slds-popover__footer column-filter__footer">
+            <lightning-button label="Clear filter" variant="base" onclick={handleClear}></lightning-button>
+            <div>
+                <lightning-button label="Cancel" onclick={handleCancel} class="slds-m-right_x-small"></lightning-button>
+                <lightning-button label="Apply" variant="brand" onclick={handleApply} disabled={isApplyDisabled}></lightning-button>
+            </div>
+        </footer>
+    </section>
+</template>

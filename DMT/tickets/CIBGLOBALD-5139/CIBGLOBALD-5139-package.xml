@@ -1,0 +1,31 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<Package xmlns="http://soap.sforce.com/2006/04/metadata">
+    <!-- Order matters: the object first (fields and validation rule DMT_Key_Matches_Owner_And_Table included), then Apex
+         (selector before the controller), then LWC. DMT_User_Table_Preference__c is new: one record per user holding the
+         saved view of the Case Tasks table, columns and column filters (OWD Private, owner access through the permission
+         sets). The columns and their defaults are in the LWC (dmt_case_tasks_alternative_columns.js); no data load.
+         Permission sets are not in this manifest: their CIBGLOBALD-5139 entries are added by hand in the work branch. -->
+    <types>
+        <members>DMT_User_Table_Preference__c</members>
+        <name>CustomObject</name>
+    </types>
+    <types>
+        <members>DMT_UserTablePreference_Selector</members>
+        <members>DMT_CaseTasksTable_Controller</members>
+        <members>DMT_Case_Steps_Selector</members>
+        <members>DMT_Case_Steps_Controller</members>
+        <members>DMT_CaseTasksTable_Controller_Test</members>
+        <members>DMT_Case_Steps_Controller_Test</members>
+        <name>ApexClass</name>
+    </types>
+    <types>
+        <members>dmt_table_formatter</members>
+        <members>dmt_column_filter</members>
+        <members>dmt_table_settings_modal</members>
+        <members>dmt_custom_tree_row</members>
+        <members>dmt_custom_tree_grid</members>
+        <members>dmt_case_tasks_alternative</members>
+        <name>LightningComponentBundle</name>
+    </types>
+    <version>65.0</version>
+</Package>

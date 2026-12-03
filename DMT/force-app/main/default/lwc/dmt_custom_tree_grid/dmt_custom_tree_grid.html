@@ -35,21 +35,35 @@
                                     class="slds-is-sortable slds-text-title--caps fixed-header fixed-row-header"
                                     scope="col"
                                     onclick={handleHeaderClick}>
-                                    <div class="slds-truncate column-header-wrapper" title={col.label}>
+                                    <!-- CIBGLOBALD-5139 - wrapper class and filter button for personalised tables -->
+                                    <div class={col.headerWrapperClass} title={col.label}>
                                         <lightning-formatted-rich-text
                                             value={col.label}></lightning-formatted-rich-text>
                                             <template lwc:if={col.isSorted}>
                                                 <lightning-icon icon-name="utility:arrowdown" size="xx-small" class={col.sortIconClass}></lightning-icon>
                                             </template>
-                                        <button
-                                            type="button"
-                                            class="resize-handle"
-                                            data-field={col.fieldName}
-                                            onmousedown={handleColumnResizeStart}
-                                            aria-label="Resize column"
-                                            title="Resize column">
-                                        </button>
+                                        <template lwc:if={col.showFilter}>
+                                            <button
+                                                type="button"
+                                                class={col.filterButtonClass}
+                                                data-field={col.fieldName}
+                                                onclick={handleFilterClick}
+                                                aria-label={col.filterTitle}
+                                                title={col.filterTitle}>
+                                                <lightning-icon icon-name="utility:filterList" size="xx-small" variant={col.filterIconVariant}></lightning-icon>
+                                            </button>
+                                        </template>
                                     </div>
+                                    <!-- CIBGLOBALD-5139 - Resize handle on the column border (outside the label wrapper), highlighted while dragging -->
+                                    <button
+                                        type="button"
+                                        class={col.resizeHandleClass}
+                                        tabindex="-1"
+                                        data-field={col.fieldName}
+                                        onmousedown={handleColumnResizeStart}
+                                        aria-label="Resize column"
+                                        title="Resize column">
+                                    </button>
                                 </th>
                             </template>
                         </tr>

@@ -3384,6 +3384,11 @@
         <apexClass>DMT_CaseOwnerType_Selector</apexClass>
         <enabled>true</enabled>
     </classAccesses>
+    <!-- CIBGLOBALD-5139 -->
+    <classAccesses>
+        <apexClass>DMT_CaseTasksTable_Controller</apexClass>
+        <enabled>true</enabled>
+    </classAccesses>
     <classAccesses>
         <apexClass>DMT_Case_Steps_Controller</apexClass>
         <enabled>true</enabled>
@@ -4346,6 +4351,10 @@
     </classAccesses>
     <classAccesses>
         <apexClass>DMT_TeamMember_Selector</apexClass>
+        <enabled>true</enabled>
+    </classAccesses>
+    <classAccesses>
+        <apexClass>DMT_TeamMember_Service</apexClass>
         <enabled>true</enabled>
     </classAccesses>
     <classAccesses>
@@ -11432,7 +11441,6 @@
         <apexClass>ttke__TimelineTrackerUtils_Test</apexClass>
         <enabled>true</enabled>
     </classAccesses>
-    <classAccesses><apexClass>DMT_TeamMember_Service</apexClass><enabled>true</enabled></classAccesses>
     <customMetadataTypeAccesses>
         <enabled>true</enabled>
         <name>Cuco_Friendly_Names__mdt</name>
@@ -30550,6 +30558,12 @@
     <fieldPermissions>
         <editable>false</editable>
         <field>DMT_TeamMember__c.User__c</field>
+        <readable>true</readable>
+    </fieldPermissions>
+    <!-- CIBGLOBALD-5139 -->
+    <fieldPermissions>
+        <editable>true</editable>
+        <field>DMT_User_Table_Preference__c.DMT_Preferences__c</field>
         <readable>true</readable>
     </fieldPermissions>
     <fieldPermissions>
@@ -55029,6 +55043,17 @@
         <object>DMT_TeamMember__c</object>
         <viewAllFields>true</viewAllFields>
         <viewAllRecords>true</viewAllRecords>
+    </objectPermissions>
+    <!-- CIBGLOBALD-5139 -->
+    <objectPermissions>
+        <allowCreate>true</allowCreate>
+        <allowDelete>true</allowDelete>
+        <allowEdit>true</allowEdit>
+        <allowRead>true</allowRead>
+        <modifyAllRecords>false</modifyAllRecords>
+        <object>DMT_User_Table_Preference__c</object>
+        <viewAllFields>false</viewAllFields>
+        <viewAllRecords>false</viewAllRecords>
     </objectPermissions>
     <objectPermissions>
         <allowCreate>false</allowCreate>

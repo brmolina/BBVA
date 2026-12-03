@@ -257,3 +257,14 @@ td {
 .modal-container:has(*) {
     display: block;
 }
+/* CIBGLOBALD-5139 - Wrapped text columns (Case Tasks format text_wrap) */
+td.cell-wrap {
+    white-space: normal;
+    vertical-align: top;
+}
+
+.cell-wrap-content {
+    white-space: normal;
+    overflow-wrap: anywhere;
+    max-width: 22rem;
+}

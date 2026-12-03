@@ -33,7 +33,8 @@ public without sharing class DMT_Case_Steps_Selector {
     }
 
     public static List<Case> getCasesFromTasks(Set<Id> caseIdWithTasks) {
-        return [SELECT Id, Status, DMT_LineOpportunity__c, opportunity_id__c, description, opportunity_id__r.Name, Opportunity_Id__r.StageName, opportunity_id__r.DMT_Opp_Id__c,opportunity_id__r.DMT_Product_Area__c, opportunity_id__r.DMT_Main_Holder_Name__c, opportunity_id__r.DMT_Group_Name__c, DMT_Line__r.Line_Id__c, DMT_Line__c, DMT_Line__r.Name, DMT_Line__r.Status__c, DMT_Line__r.Line_Details__c, DMT_Line__r.Line_Term__c, DMT_Line__r.Product__c, DMT_Line__r.Booking_Geography__c,  DMT_Line__r.RecordType.DeveloperName, DMT_Line__r.End_Date__c, DMT_Line__r.CurrencyIsoCode, DMT_Line__r.Start_Date__c, Amount__c, Account.DES_Client_Type__c, Account.DES_Main_Parent__r.Name, Account.Name, CaseNumber, CurrencyIsoCode,DMT_Feature_Id__c, DMT_LineOppDateToProposal__c,DMT_Related_feature_name__c,(SELECT Id FROM Tasks WHERE RecordType.DeveloperName='DMT_Step_Approval' ), DMT_Passport_Sanction__c FROM Case WHERE Id IN :caseIdWithTasks WITH USER_MODE];
+        // CIBGLOBALD-5139 - Added DMT_Line__r.Amount__c, toLabel(opportunity_id__r.DES_Booking_Geography__c), opportunity_id__r.CurrencyIsoCode and opportunity_id__r.DMT_Opportunity_amount__c (optional Case Tasks columns)
+        return [SELECT Id, Status, DMT_LineOpportunity__c, opportunity_id__c, description, opportunity_id__r.Name, Opportunity_Id__r.StageName, opportunity_id__r.DMT_Opp_Id__c,opportunity_id__r.DMT_Product_Area__c, opportunity_id__r.DMT_Main_Holder_Name__c, opportunity_id__r.DMT_Group_Name__c, DMT_Line__r.Line_Id__c, DMT_Line__c, DMT_Line__r.Name, DMT_Line__r.Status__c, DMT_Line__r.Line_Details__c, DMT_Line__r.Line_Term__c, DMT_Line__r.Product__c, DMT_Line__r.Booking_Geography__c,  DMT_Line__r.RecordType.DeveloperName, DMT_Line__r.End_Date__c, DMT_Line__r.CurrencyIsoCode, DMT_Line__r.Start_Date__c, Amount__c, Account.DES_Client_Type__c, Account.DES_Main_Parent__r.Name, Account.Name, CaseNumber, CurrencyIsoCode,DMT_Feature_Id__c, DMT_LineOppDateToProposal__c,DMT_Related_feature_name__c,(SELECT Id FROM Tasks WHERE RecordType.DeveloperName='DMT_Step_Approval' ), DMT_Passport_Sanction__c, DMT_Line__r.Amount__c, toLabel(opportunity_id__r.DES_Booking_Geography__c), opportunity_id__r.CurrencyIsoCode, opportunity_id__r.DMT_Opportunity_amount__c FROM Case WHERE Id IN :caseIdWithTasks WITH USER_MODE];
     }
 
     public static List<Passport__c> getPassportsByLineIds(Set<Id> lineIds) {
@@ -91,6 +92,21 @@ public without sharing class DMT_Case_Steps_Selector {
                 AND RecordType.DeveloperName = :DMT_Constants.CASE_RT_APPROVAL
                 AND Status != :DMT_Constants.FINISHED
                 WITH SECURITY_ENFORCED];
+    }
+        /**
+     * @description Retrieves Approval-phase Cases (DMT_Passport_Sanction__c = Approval) linked to an
+     *              Opportunity, used by DMT_OwnerNotificationService.sendRejectedByRiskNotifications
+     *              to resolve the Passport feature/approver behind a Risk rejection.
+     * @param caseIds Case Ids to filter (typically from a Task trigger's WhatId values).
+     * @return List of matching Approval cases.
+     */
+    public static List<Case> getApprovalCasesWithFeatureByIds(Set<Id> caseIds) {
+        return [SELECT Id, DMT_Feature_Id__c, opportunity_id__c
+                FROM Case
+                WHERE Id IN :caseIds
+                  AND RecordType.DeveloperName = 'Approval'
+                  AND DMT_Passport_Sanction__c = :DMT_Constants.APPROVAL
+                  AND opportunity_id__c != null];
     }
 
 }

@@ -16,6 +16,17 @@
                             title="Schedule summary"
                             onclick={handleOpenScheduleSummaryModal}>
                         </lightning-button-icon>
+                        <!-- CIBGLOBALD-5139 - Table settings (columns, order, formats) -->
+                        <template lwc:if={isPersonalized}>
+                            <lightning-button-icon
+                                class="slds-m-left_x-small"
+                                icon-name="utility:settings"
+                                variant="border-filled"
+                                alternative-text="Table settings"
+                                title="Table settings: columns, order and display formats"
+                                onclick={handleOpenTableSettings}>
+                            </lightning-button-icon>
+                        </template>
                     </div>
                 </div>
 
@@ -40,6 +51,18 @@
                     </template>
                 </div>
             </div>
+            <!-- CIBGLOBALD-5139 - Active column filters, one pill per column -->
+            <template lwc:if={hasColumnFilters}>
+                <div class="column-filter-pills" role="group" aria-label="Active column filters">
+                    <span class="column-filter-pills__label">Column filters:</span>
+                    <template for:each={columnFilterPills} for:item="pill">
+                        <lightning-pill key={pill.key} name={pill.key} label={pill.label} title={pill.title}
+                            onremove={handleRemoveFilterPill}></lightning-pill>
+                    </template>
+                    <lightning-button variant="base" label="Clear all filters" onclick={handleClearAllColumnFilters}
+                        class="slds-m-left_x-small"></lightning-button>
+                </div>
+            </template>
             <div class="content-box" style="position: relative;">
                 <template lwc:if={isFiltering}>
                     <div class="spinner-overlay">
@@ -52,6 +75,9 @@
                             onclick={handleTabClick}>
                             <a class="slds-tabs_default__link" role="tab">{labels.DMT_TaskInProgress}</a>
                         </li>
+                        <li class={closedTasksTabClass} role="presentation" data-tab="closedTasks" onclick={handleTabClick}>
+                            <a class="slds-tabs_default__link" role="tab">{labels.dmt_cl_ClosedTasks}</a>
+                        </li>
                         <li class={returnedTabClass} role="presentation" data-tab="returned" onclick={handleTabClick}>
                             <a class="slds-tabs_default__link" role="tab">{labels.DMT_ReturnedToRequester}</a>
                         </li>
@@ -60,17 +86,22 @@
                         </li>
                     </ul>
                     <div class={inProgressPanelClass}>
-                        <c-dmt_custom_tree_grid model-data={inProgressData} columns={columns} search="false"
+                        <c-dmt_custom_tree_grid enable-personalization={isPersonalized} initial-widths={columnWidthsByField} oncolumnresize={handleColumnResize} oncolumnfilteropen={handleColumnFilterOpen} model-data={inProgressData} columns={columns} search="false"
+                            empty-label={labels.DMT_No_Records} onloadmoredata={handleScroll} is-selection-mode={isSelectionActive} onselectionchange={handleSelectionChange}  onsort={handleSort}>
+                        </c-dmt_custom_tree_grid>
+                    </div>
+                    <div class={closedTasksPanelClass}>
+                        <c-dmt_custom_tree_grid enable-personalization={isPersonalized} initial-widths={columnWidthsByField} oncolumnresize={handleColumnResize} oncolumnfilteropen={handleColumnFilterOpen} model-data={closedTasksData} columns={columns} search="false"
                             empty-label={labels.DMT_No_Records} onloadmoredata={handleScroll} is-selection-mode={isSelectionActive} onselectionchange={handleSelectionChange}  onsort={handleSort}>
                         </c-dmt_custom_tree_grid>
                     </div>
                     <div class={returnedPanelClass}>
-                        <c-dmt_custom_tree_grid model-data={returnedData} columns={columns} search="false"
+                        <c-dmt_custom_tree_grid enable-personalization={isPersonalized} initial-widths={columnWidthsByField} oncolumnresize={handleColumnResize} oncolumnfilteropen={handleColumnFilterOpen} model-data={returnedData} columns={columns} search="false"
                             empty-label={labels.DMT_No_Records} onloadmoredata={handleScroll} is-selection-mode={isSelectionActive} onselectionchange={handleSelectionChange}  onsort={handleSort}>
                         </c-dmt_custom_tree_grid>
                     </div>
                     <div class={closedPanelClass}>
-                        <c-dmt_custom_tree_grid model-data={closedData} columns={columns} search="false"
+                        <c-dmt_custom_tree_grid enable-personalization={isPersonalized} initial-widths={columnWidthsByField} oncolumnresize={handleColumnResize} oncolumnfilteropen={handleColumnFilterOpen} model-data={closedData} columns={columns} search="false"
                             empty-label={labels.DMT_No_Records} onloadmoredata={handleScroll} is-selection-mode={isSelectionActive} onselectionchange={handleSelectionChange}  onsort={handleSort}>
                         </c-dmt_custom_tree_grid>
                     </div>
@@ -105,6 +136,13 @@
     </template>
     <template lwc:else>
         <lightning-spinner alternative-text="Loading"></lightning-spinner>
+    </template>
+    <!-- CIBGLOBALD-5139 - Column filter popover (one at a time, rebuilt per column) -->
+    <template for:each={openFilterList} for:item="filter">
+        <c-dmt_column_filter key={filter.key} label={filter.label} options={filter.options}
+            selected-keys={filter.selectedKeys} anchor-rect={filter.rect}
+            onapply={handleColumnFilterApply} onclear={handleColumnFilterClear} onclose={handleColumnFilterClose}>
+        </c-dmt_column_filter>
     </template>
     <c-dmt_schedule_summary_modal
         show-modal={showScheduleSummaryModal}

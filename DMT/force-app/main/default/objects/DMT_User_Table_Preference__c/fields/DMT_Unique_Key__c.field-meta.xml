@@ -1,0 +1,14 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<CustomField xmlns="http://soap.sforce.com/2006/04/metadata">
+    <!-- CIBGLOBALD-5139 -->
+    <fullName>DMT_Unique_Key__c</fullName>
+    <description>CIBGLOBALD-5139 - Owner Id + underscore + table key. Guarantees one record per user and table (upsert key).</description>
+    <caseSensitive>false</caseSensitive>
+    <externalId>true</externalId>
+    <label>Unique Key</label>
+    <length>100</length>
+    <required>true</required>
+    <trackTrending>false</trackTrending>
+    <type>Text</type>
+    <unique>true</unique>
+</CustomField>

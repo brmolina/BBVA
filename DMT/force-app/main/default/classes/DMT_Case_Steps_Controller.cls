@@ -239,6 +239,10 @@ public without sharing class DMT_Case_Steps_Controller {
                 substep.groupClientName = cases.get(caseId).DMT_LineOpportunity__c == 'O' ? cases.get(caseId).opportunity_id__r.DMT_Group_Name__c : (cases.get(caseId).Account.DES_Client_Type__c == 'CIB Group' ? cases.get(caseId).Account.Name : cases.get(caseId).Account.DES_Main_Parent__r.Name);
                 substep.caseStatus = cases.get(caseId).Status;
                 substep.taskSize = cases.get(caseId).Tasks.size();
+                // CIBGLOBALD-5139 - Raw dates (format, sort and filter in the LWC) and the Line/Opportunity values of the optional Case Tasks columns
+                substep.startDateValue = task.CreatedDate;
+                substep.endDateValue = task.DMT_Completed_Date_Time__c != null ? task.DMT_Completed_Date_Time__c : task.CompletedDateTime;
+                setLineOppColumnValues(substep, cases.get(caseId));
 
                 // Get DeveloperName from the Queue
                 String queueDevName = ownerIdToGroup.get(task.OwnerId)?.DeveloperName;
@@ -268,12 +272,12 @@ public without sharing class DMT_Case_Steps_Controller {
                                         taskDetailsParts.add(label + ': ' + String.valueOf(value));
                                     }
                                 } catch (Exception e) {
-                                    DES_Exception_Utils.logException(e,'DMT_Case_Steps_Controller', 'processTasksFromCases', 'DMT', '');
+                                    enqueueLog(e, 'processTasksFromCases'); // CIBGLOBALD-5139
                                 }
                             }
                         }
                     } catch (Exception e) {
-                        DES_Exception_Utils.logException(e,'DMT_Case_Steps_Controller', 'processTasksFromCases', 'DMT', '');
+                        enqueueLog(e, 'processTasksFromCases'); // CIBGLOBALD-5139
                     }
 
                     // Join all parts with semicolons or return empty string
@@ -329,8 +333,69 @@ public without sharing class DMT_Case_Steps_Controller {
         if (hasClosed) {
             fullData.add(parentStep);
         }
+        DMT_AsyncOrchestrator.flush(); // CIBGLOBALD-5139 - Enhancement fix to existing process: one async log job per call instead of one Queueable per logged error
         return fullData;
     }
+
+    /**
+     * @description CIBGLOBALD-5139 - Enhancement fix to existing process: errors of processTasksFromCases and
+     * getFieldValueFromPath are buffered in DMT_AsyncOrchestrator (DMT_LogExceptionPayload) and flushed once at the end
+     * of processTasksFromCases. DES_Exception_Utils.logException enqueued one Queueable per error inside the task loop,
+     * so more than 50 tasks with an invalid DMT_FieldsHistoryView__c path hit 'Too many queueable jobs' and broke Case Tasks.
+     * @param e exception to log
+     * @param methodName method where it happened
+     */
+    private static void enqueueLog(Exception e, String methodName) {
+        DMT_AsyncOrchestrator.enqueue(new DMT_LogExceptionPayload(e.getMessage(), e.getStackTraceString(), e.getLineNumber(),
+            e.getTypeName(), 'DMT_Case_Steps_Controller', methodName, 'DMT', 'Case'));
+    }
+
+    /**
+     * @description CIBGLOBALD-5139 - Line or Opportunity values of the optional Case Tasks columns (defined in the LWC,
+     * dmt_case_tasks_alternative_columns.js): from the Line for Line Cases (DMT_LineOpportunity__c = L), from the
+     * Opportunity for Opportunity Cases (O). All fields come from the same Case query (DMT_Case_Steps_Selector.getCasesFromTasks).
+     * @param substep step to fill
+     * @param approvalCase approval Case of the task
+     */
+    private static void setLineOppColumnValues(WRAPPER_Step substep, Case approvalCase) {
+        substep.dateToProposalValue = approvalCase.DMT_LineOppDateToProposal__c;
+        if (approvalCase.DMT_LineOpportunity__c == 'L' && approvalCase.DMT_Line__r != null) {
+            substep.bookingGeography = getLineBookingGeographyLabel(approvalCase.DMT_Line__r.Booking_Geography__c);
+            substep.currencyCode = approvalCase.DMT_Line__r.CurrencyIsoCode;
+            substep.amount = approvalCase.DMT_Line__r.Amount__c;
+            substep.lineTerm = approvalCase.DMT_Line__r.Line_Term__c;
+            substep.lineStartDate = approvalCase.DMT_Line__r.Start_Date__c;
+            substep.lineEndDate = approvalCase.DMT_Line__r.End_Date__c;
+        } else if (approvalCase.DMT_LineOpportunity__c == 'O' && approvalCase.opportunity_id__r != null) {
+            // Booking Geography already as label (toLabel in the query)
+            substep.bookingGeography = approvalCase.opportunity_id__r.DES_Booking_Geography__c;
+            substep.currencyCode = approvalCase.opportunity_id__r.CurrencyIsoCode;
+            substep.amount = approvalCase.opportunity_id__r.DMT_Opportunity_amount__c;
+            substep.productArea = approvalCase.opportunity_id__r.DMT_Product_Area__c;
+        }
+    }
+
+    /**
+     * @description CIBGLOBALD-5139 - Label of a Line Booking Geography code (ES -> Spain). The Line field is queried as its
+     * code because the Ready to close check compares it with 'PE'; the Opportunity one uses toLabel in the query.
+     * @param code picklist value
+     * @return String label, or the code when it is not in the picklist
+     */
+    private static String getLineBookingGeographyLabel(String code) {
+        if (code == null) {
+            return null;
+        }
+        if (lineBookingGeographyLabels == null) {
+            lineBookingGeographyLabels = new Map<String, String>();
+            for (Schema.PicklistEntry entry : DMT_Line__c.Booking_Geography__c.getDescribe().getPicklistValues()) {
+                lineBookingGeographyLabels.put(entry.getValue(), entry.getLabel());
+            }
+        }
+        return lineBookingGeographyLabels.containsKey(code) ? lineBookingGeographyLabels.get(code) : code;
+    }
+
+    // CIBGLOBALD-5139 - Labels of DMT_Line__c.Booking_Geography__c, read once per transaction
+    private static Map<String, String> lineBookingGeographyLabels;
 
     private static Object getFieldValueFromPath(SObject source, String path) {
         // Return null if the input path is empty or null
@@ -357,7 +422,7 @@ public without sharing class DMT_Case_Steps_Controller {
                     current = (SObject) current.getSObject(segment);
                 }
             } catch (Exception e) {
-                DES_Exception_Utils.logException(e,'DMT_Case_Steps_Controller', 'getFieldValueFromPath', 'DMT', '');
+                enqueueLog(e, 'getFieldValueFromPath'); // CIBGLOBALD-5139
                 return null;
             }
         }
@@ -1752,6 +1817,27 @@ public without sharing class DMT_Case_Steps_Controller {
         public String lineOppId;
         @AuraEnabled
         public String groupClientName;
+        // CIBGLOBALD-5139 - Raw task dates and the Line/Opportunity values of the optional Case Tasks columns (LWC dmt_case_tasks_alternative)
+        @AuraEnabled
+        public Datetime startDateValue;
+        @AuraEnabled
+        public Datetime endDateValue;
+        @AuraEnabled
+        public Datetime dateToProposalValue;
+        @AuraEnabled
+        public String bookingGeography;
+        @AuraEnabled
+        public String currencyCode;
+        @AuraEnabled
+        public Decimal amount;
+        @AuraEnabled
+        public String lineTerm;
+        @AuraEnabled
+        public Date lineStartDate;
+        @AuraEnabled
+        public Date lineEndDate;
+        @AuraEnabled
+        public String productArea;
 
     }
 

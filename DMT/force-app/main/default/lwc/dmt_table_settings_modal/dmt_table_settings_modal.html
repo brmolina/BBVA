@@ -1,0 +1,71 @@
+<template>
+    <!-- CIBGLOBALD-5139 - Case Tasks table settings -->
+    <lightning-modal-header label="Table settings"></lightning-modal-header>
+    <lightning-modal-body>
+        <div class="settings-section">
+            <h3 class="slds-text-heading_small slds-m-bottom_x-small">Columns</h3>
+            <p class="slds-text-body_small slds-text-color_weak slds-m-bottom_small">
+                Move columns between the lists to show or hide them, and use the arrows to change their order.
+                Always visible: {mandatoryLabels}.
+            </p>
+            <lightning-dual-listbox
+                name="columns"
+                label="Columns"
+                variant="label-hidden"
+                source-label="Hidden columns"
+                selected-label="Visible columns (in display order)"
+                options={columnOptions}
+                value={visibleKeys}
+                min="1"
+                size="10"
+                onchange={handleColumnsChange}>
+            </lightning-dual-listbox>
+            <template lwc:if={mandatoryNotice}>
+                <p class="slds-text-color_error slds-text-body_small slds-m-top_x-small" role="status">{mandatoryNotice}</p>
+            </template>
+        </div>
+
+        <template lwc:if={hasFormatRows}>
+            <div class="settings-section slds-m-top_large">
+                <h3 class="slds-text-heading_small slds-m-bottom_x-small">Display format</h3>
+                <p class="slds-text-body_small slds-text-color_weak slds-m-bottom_small">
+                    Changes only how the value is shown in the table, never the value saved in Salesforce.
+                </p>
+                <div class="format-grid">
+                    <template for:each={formatRows} for:item="row">
+                        <div key={row.key} class="format-row">
+                            <div class="format-row__label slds-truncate" title={row.label}>{row.label}</div>
+                            <lightning-combobox class="format-row__combo" data-key={row.key} label={row.label} variant="label-hidden"
+                                value={row.value} options={row.options} onchange={handleFormatChange}></lightning-combobox>
+                            <div class="format-row__preview slds-text-body_small slds-text-color_weak slds-truncate" title={row.preview}>{row.preview}</div>
+                        </div>
+                    </template>
+                </div>
+            </div>
+        </template>
+
+        <div class="settings-section slds-m-top_large">
+            <h3 class="slds-text-heading_small slds-m-bottom_x-small">Column widths</h3>
+            <p class="slds-text-body_small slds-text-color_weak slds-m-bottom_x-small">
+                Drag the right edge of a column header in the table to change its width; it is saved automatically.
+            </p>
+            <lightning-input type="checkbox" label="Reset all column widths to automatic" checked={resetWidths}
+                onchange={handleResetWidths}></lightning-input>
+        </div>
+    </lightning-modal-body>
+    <lightning-modal-footer>
+        <div class="footer">
+            <div>
+                <lightning-button label="Restore default view" variant="base" onclick={handleRestoreDefaults}
+                    disabled={isRestoreDisabled}></lightning-button>
+                <template lwc:if={restorePending}>
+                    <span class="slds-text-body_small slds-text-color_weak slds-m-left_small">Default view loaded. Save to apply it.</span>
+                </template>
+            </div>
+            <div>
+                <lightning-button label="Cancel" onclick={handleCancel} class="slds-m-right_x-small"></lightning-button>
+                <lightning-button label="Save" variant="brand" onclick={handleSave} disabled={isSaveDisabled}></lightning-button>
+            </div>
+        </div>
+    </lightning-modal-footer>
+</template>
