@@ -1,0 +1,31 @@
+CIBGLOBALD-5139 - Nota técnica
+
+Qué se ha hecho
+- La tabla de Case Tasks se guarda por usuario: columnas visibles, orden, formato de cada columna, anchos y filtros de columna. Al volver a entrar, cada usuario ve la tabla como la dejó.
+- Botón de configuración de la tabla (modal Table settings): mostrar u ocultar columnas y cambiar su orden (TASK siempre visible), elegir el formato de fechas, importes y textos (solo cambia cómo se ve, nunca el dato), restablecer los anchos y Restore default view (vuelve a la vista por defecto y quita los filtros al pulsar Save).
+- Anchos: se arrastra el borde derecho de la cabecera; se guarda solo.
+- Filtro por columna (icono en la cabecera, azul cuando está activo): lista de valores con buscador y contadores. Los filtros activos se ven como pills sobre la tabla, con Clear all. Se combinan con el buscador general, el rango de fechas y los tres desplegables de siempre.
+- Nuevas columnas opcionales, ocultas por defecto: Booking Geography, Currency, Amount, Line Term, Line Start Date, Line End Date, Product Area y Line/Opp Date To Proposal. Sin vista guardada se ven las 17 columnas de siempre.
+- Los cambios se aplican al momento y se guardan en segundo plano; solo sale un toast si el guardado falla.
+- Tablas de Previous Tasks y Parent Tasks del Case: sin personalización. Las filas hijas ya no salen desplazadas respecto a las cabeceras y redimensionar una columna ya no ordena la tabla.
+
+Componentes
+- DMT_User_Table_Preference__c (custom object nuevo, OWD Private): un registro por usuario y tabla, propiedad del usuario. DMT_Preferences__c guarda la vista en JSON; DMT_Unique_Key__c (External Id único, OwnerId_CaseTasks); validation rule DMT_Key_Matches_Owner_And_Table impide cambiar owner o clave.
+- DMT_CaseTasksTable_Controller y DMT_UserTablePreference_Selector (Apex class nuevas): leer, guardar y borrar la vista del usuario en user mode.
+- DMT_Case_Steps_Selector y DMT_Case_Steps_Controller (Apex class): datos de Line y Opportunity de las columnas nuevas y fechas sin formatear; los errores se registran con DMT_AsyncOrchestrator (un solo job por llamada).
+- dmt_case_tasks_alternative (LWC): carga y guarda la vista; definición de columnas y valores por defecto en dmt_case_tasks_alternative_columns.js.
+- dmt_table_settings_modal, dmt_column_filter, dmt_table_formatter (LWC nuevos): modal de configuración, filtro por columna, formatos.
+- dmt_custom_tree_grid y dmt_custom_tree_row (LWC): opción enable-personalization, alineación de filas hijas, sin ordenación tras redimensionar.
+- Permission sets DMT_Access, DMT_Approver_Task, DMT_CommercialActivity, DMT_Integration_Analytics, DMT_Limit_Test, DMT_LineView, DMT_ReadOnly y ConsultationIT: acceso al controller, al objeto y a sus campos, y lectura de Opportunity.DES_Booking_Geography__c y Opportunity.DMT_Opportunity_amount__c donde faltaba.
+- DMT_CaseTasksTable_Controller_Test (nuevo) y DMT_Case_Steps_Controller_Test (Apex test class).
+
+Cómo probar
+1. Abrir la pestaña Case Tasks con un usuario que tenga tareas: se ven las 17 columnas de siempre.
+2. Botón de configuración: ocultar RESULT, mostrar AMOUNT, mover END DATE y cambiar START DATE a solo fecha. Save: la tabla cambia al momento.
+3. Arrastrar el borde de la cabecera de CLIENT para ensancharla.
+4. Filtrar TASK STATUS por un valor y pulsar Apply: aparece la pill y el icono en azul.
+5. Recargar la página: columnas, orden, formatos, anchos y filtro siguen igual.
+6. Quitar el filtro con la X de la pill o con Clear all; recargar: sin filtro.
+7. Entrar con otro usuario: ve su propia vista, no la del primero.
+8. Configuración > Restore default view > Save: vuelven las 17 columnas sin filtros. Recargar: sigue la vista por defecto.
+9. Abrir un Case con tareas, pestaña Previous Tasks: tabla igual que antes, filas hijas alineadas, sin botones de filtro.
