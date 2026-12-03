@@ -49,3 +49,6 @@ Questions asked to the user 2026-12-01 (attribute name, Regulatory vs Economic t
 - 2026-12-01 data check (ALL Opp Passports, read-only): DEV/INT 74 with results, 73 expectedLossReg, 0 expectedLossEco; DMTPRE2/AUS 125 with results, 83 expectedLossReg, 0 expectedLossEco. Saved JSON keeps the full response (cdsSpreadPbs, raroecNoxsell, capitalModel present), so INT/AUS services do not return expectedLossEco yet; Fernando's sample is PRO. Question to Fernando drafted: when does expectedLossEco reach INT/AUS. Older calculations without expectedLossReg show a dash.
 - Evidence (Drive + ticket folder): before 1qrHLRZDl01yah5t8FiU0albCkZKfafNF, after 1tDQ0beNpRAjPEUVOZNlFDnzUgAOvk2mK (cropped to the 3 tables).
 - 2026-12-01 wrap-up: commit message + ticket comment 1 saved in ticket folder (CIBGLOBALD-5145-commit-message.txt, CIBGLOBALD-5145-ticket-comment-1-technical-note.txt). Waiting for user's work commit, then personal repo commit on 5145 + merge main + push (screenshots never committed).
+
+## CLOSED 2026-12-01
+Committed on branch 5145 (46224977, includes the BBVA skills under .claude/skills), merged to main 871f7680, both pushed. Tree left on branch 5145 (not checked out to main) because session 5139 has uncommitted work in the shared tree.

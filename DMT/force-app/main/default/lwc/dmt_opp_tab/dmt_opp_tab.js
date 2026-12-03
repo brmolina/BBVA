@@ -2,6 +2,7 @@ import { LightningElement, wire, api } from 'lwc';
 import { CurrentPageReference }        from 'lightning/navigation';
 import { getRecord }                   from 'lightning/uiRecordApi';
 import PRODUCT_AREA_FIELD              from '@salesforce/schema/Opportunity.DMT_Product_Area__c';
+import DEAL_TYPE_FIELD                 from '@salesforce/schema/Opportunity.DMT_DealType__c';
 import DMT_LABEL_MODAL_UNSAVED_CHANGES_TITLE from '@salesforce/label/c.DMT_Label_Modal_Unsaved_Changes_Title';
 import DMT_LABEL_MODAL_UNSAVED_CHANGES_BODY  from '@salesforce/label/c.DMT_Label_Modal_Unsaved_Changes_Body';
 import DMT_LABEL_BTN_EXIT_WITHOUT_SAVING     from '@salesforce/label/c.DMT_Label_Btn_Exit_Without_Saving';
@@ -23,6 +24,9 @@ const TABS_CONFIG = [
 
 // Tabs hidden when DMT_Product_Area__c === 'GTB'
 const GTB_HIDDEN_TABS = Object.freeze(['IBFPIPELINE']);
+
+// Tabs hidden when DMT_DealType__c === '2' (Project Finance)
+const DEALTYPE_2_HIDDEN_TABS = Object.freeze(['approvalProcessData', 'IBFPIPELINE', 'underwriting']);
 
 // Tabs editable when stageRecord === 'Approval' and the user has isTeamMemberApprovalEdit
 const TEAM_MEMBER_APPROVAL_EDIT_TABS = Object.freeze(['ALL']);
@@ -87,7 +91,7 @@ export default class Dmt_opp_tab extends LightningElement {
         modalUnsavedChangesTitle: DMT_LABEL_MODAL_UNSAVED_CHANGES_TITLE,
         modalUnsavedChangesBody : DMT_LABEL_MODAL_UNSAVED_CHANGES_BODY,
         btnExitWithoutSaving    : DMT_LABEL_BTN_EXIT_WITHOUT_SAVING,
-        btnKeepEditing          : DMT_LABEL_BTN_KEEP_EDITING
+        btnKeepEditing: DMT_LABEL_BTN_KEEP_EDITING
     };
 
     _permissionUserRecord = { accessLevel_read: false, accessLevel_edit: false };
@@ -273,13 +277,18 @@ export default class Dmt_opp_tab extends LightningElement {
         }
     }
 
-    @wire(getRecord, { recordId: '$recordId', fields: [PRODUCT_AREA_FIELD] })
+    @wire(getRecord, { recordId: '$recordId', fields: [PRODUCT_AREA_FIELD, DEAL_TYPE_FIELD] })
     wiredOpportunity({ error, data }) {
         console.log('Datos wiredOpportunity', JSON.stringify(data));
         if (data) {
             const productArea    = data.fields.DMT_Product_Area__c?.value;
-            const newFieldHidden = (!productArea || productArea === 'GTB')? [...GTB_HIDDEN_TABS] : [];
-
+            const dealType       = data.fields.DMT_DealType__c?.value;
+            let newFieldHidden   = (!productArea || productArea === 'GTB')? [...GTB_HIDDEN_TABS] : [];
+            
+            // Hide tabs when DMT_DealType__c is '2' (Project Finance) - PRIORITY
+            if (dealType === '2') {
+                newFieldHidden = [...new Set([...newFieldHidden, ...DEALTYPE_2_HIDDEN_TABS])];
+            }
 
             // Si la tab activa va a ocultarse por cambio de campo, redirigir
             if (newFieldHidden.includes(this._activeTabId) && !this._fieldHiddenTabIds.includes(this._activeTabId)) {

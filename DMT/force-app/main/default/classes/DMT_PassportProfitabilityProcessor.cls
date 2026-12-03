@@ -85,7 +85,12 @@ public with sharing class DMT_PassportProfitabilityProcessor {
 
     /** Percent(14,4) – RORC, RAROEC */
     private static Decimal toPercent14_4(Object value) {
-        return safeToDecimal(value, 14, 4);
+        Decimal parsedValue = safeToDecimal(value, 14, 4);
+        if (parsedValue == null) {
+            return null;
+        }
+
+        return (parsedValue * 100).setScale(4, RoundingMode.HALF_UP);
     }
 
     /**
@@ -175,7 +180,7 @@ public with sharing class DMT_PassportProfitabilityProcessor {
     /**
      * Main entry point for batch migration and synchronous persistence.
      * Called from DMT_Passport_Helper.callPassportService() after passport save.
-     * Persists 15 profitability fields: 14 shared (Opp + OLI) + 1 Opportunity-only
+        * Persists profitability into DMT_Profitability_results__c at Opportunity/Product level.
      */
     public static void updateProfitabilityFields(Id opportunityId, String bodyResponse) {
         if (String.isBlank(bodyResponse) || opportunityId == null) {
@@ -221,8 +226,7 @@ public with sharing class DMT_PassportProfitabilityProcessor {
             WHERE Id IN :opportunityIds
         ]);
 
-        List<Opportunity> oppToUpdate = new List<Opportunity>();
-        List<OpportunityLineItem> oliToUpdate = new List<OpportunityLineItem>();
+        List<DMT_Profitability_results__c> recordsToUpsert = new List<DMT_Profitability_results__c>();
 
         for (Id opportunityId : passportByOpportunityId.keySet()) {
             Passport__c passport = passportByOpportunityId.get(opportunityId);
@@ -245,27 +249,79 @@ public with sharing class DMT_PassportProfitabilityProcessor {
             }
 
             if (parsedData.aggregateResult != null) {
-                mapProfitabilityToOpportunity(opp, parsedData.aggregateResult);
+                recordsToUpsert.add(
+                    buildOpportunityLevelRecord(opportunityId, parsedData.aggregateResult)
+                );
             }
 
             for (String productId : parsedData.productMap.keySet()) {
-                if (oliByProductId.containsKey(productId)) {
-                    OpportunityLineItem oli = oliByProductId.get(productId);
-                    mapProfitabilityToLineItem(oli, parsedData.productMap.get(productId));
-                    oliToUpdate.add(oli);
-                }
+                OpportunityLineItem oli = oliByProductId.get(productId);
+                recordsToUpsert.add(
+                    buildProductLevelRecord(
+                        opportunityId,
+                        oli,
+                        productId,
+                        parsedData.productMap.get(productId)
+                    )
+                );
             }
-
-            oppToUpdate.add(opp);
         }
 
-        if (!oppToUpdate.isEmpty()) {
-            update oppToUpdate;
+        if (!recordsToUpsert.isEmpty()) {
+            Database.upsert(
+                recordsToUpsert,
+                DMT_Profitability_results__c.Fields.DMT_Unique_Key__c,
+                false
+            );
+        }
+    }
+
+    private static String buildUniqueKey(Id opportunityId, Id opportunityLineItemId, String productId) {
+        if (opportunityLineItemId == null && productId == null) {
+            return String.valueOf(opportunityId) + '|OPP';
         }
 
-        if (!oliToUpdate.isEmpty()) {
-            update oliToUpdate;
+        if (opportunityLineItemId != null) {
+            return String.valueOf(opportunityId) + '|OLI|' + String.valueOf(opportunityLineItemId);
         }
+
+        return String.valueOf(opportunityId) + '|PROD|' + productId;
+    }
+
+    private static DMT_Profitability_results__c buildOpportunityLevelRecord(Id opportunityId, Map<String, Object> result) {
+        DMT_Profitability_results__c record = new DMT_Profitability_results__c();
+        record.DMT_Opportunity__c = opportunityId;
+        record.DMT_Unique_Key__c = buildUniqueKey(opportunityId, null, null);
+
+        mapCommonProfitabilityFields(record, result);
+        record.DMT_Global_Expected_RORC__c = toPercent14_4(result.get('clientRorc'));
+
+        return record;
+    }
+
+    private static DMT_Profitability_results__c buildProductLevelRecord(
+        Id opportunityId,
+        OpportunityLineItem oli,
+        String productId,
+        Map<String, Object> result
+    ) {
+        DMT_Profitability_results__c record = new DMT_Profitability_results__c();
+        record.DMT_Opportunity__c = opportunityId;
+
+        if (oli != null) {
+            record.DMT_OpportunityLineItem__c = oli.Id;
+        }
+
+        record.DMT_Unique_Key__c = buildUniqueKey(
+            opportunityId,
+            record.DMT_OpportunityLineItem__c,
+            productId
+        );
+
+        mapCommonProfitabilityFields(record, result);
+        record.DMT_Global_Expected_RORC__c = null;
+
+        return record;
     }
 
     private static ParsedProfitabilityData parseProfitabilityData(String bodyResponse) {
@@ -371,54 +427,24 @@ public with sharing class DMT_PassportProfitabilityProcessor {
     }
 
     /**
-     * Maps profitability result to Opportunity fields (15 fields total).
-     * 14 shared with OpportunityLineItem + 1 Opportunity-only field
+     * Maps common profitability metrics to the custom result object.
+     * The opportunity-only metric (clientRorc) is assigned separately.
      */
-    private static void mapProfitabilityToOpportunity(Opportunity opp, Map<String, Object> result) {
-        // Shared fields with OLI (14)
-        opp.DMT_Allin_Drawn__c = toNumber12_6(result.get('allInDb'));
-        opp.DMT_Allin_Undrawn__c = toNumber12_6(result.get('allInFb'));
-        opp.DMT_EAD_Eco__c = toCurrency16_2(result.get('economicEad'));
-        opp.DMT_EAD_Reg__c = toCurrency16_2(result.get('regulatoryEad'));
-        opp.DMT_Regulatory_Capital__c = toCurrency16_2(result.get('regulatoryCapital'));
-        opp.DMT_Economic_Capital__c = toCurrency16_2(result.get('economicCapital'));
-        opp.DMT_Franchise_Deal__c = toCurrency16_2(result.get('franchiseDeal'));
-        opp.DMT_Net_Income_Eco__c = toCurrency16_2(result.get('bdiEco'));
-        opp.DMT_Net_Income_Reg__c = toCurrency16_2(result.get('bdiReg'));
-        opp.DMT_RORC__c = toPercent14_4(result.get('rorc'));
-        opp.DMT_RAROEC__c = toPercent14_4(result.get('raroec'));
-        opp.DMT_RWA_eco__c = toCurrency16_2(result.get('economicApr'));
-        opp.DMT_RWA_reg__c = toCurrency16_2(result.get('regulatoryApr'));
-        opp.DMT_RORC_CDD__c = toPercent14_4(result.get('rorcProspected'));
-
-        // Opportunity-only field (1)
-        opp.DMT_Global_Expected_RORC__c = toPercent14_4(result.get('clientRorc'));
-    }
-
-    /**
-     * Maps profitability result to OpportunityLineItem fields (14 fields).
-     * Same as Opportunity except no clientRorc (DMT_Global_Expected_RORC__c is Opportunity-only)
-     * Note: Field capitalization differs (DMT_RWA_Eco__c vs DMT_RWA_eco__c for Opportunity)
-     */
-    private static void mapProfitabilityToLineItem(OpportunityLineItem oli, Map<String, Object> result) {
-        // Shared fields (11)
-        oli.DMT_Allin_Drawn__c = toNumber12_6(result.get('allInDb'));
-        oli.DMT_Allin_Undrawn__c = toNumber12_6(result.get('allInFb'));
-        oli.DMT_EAD_Eco__c = toCurrency16_2(result.get('economicEad'));
-        oli.DMT_EAD_Reg__c = toCurrency16_2(result.get('regulatoryEad'));
-        oli.DMT_Regulatory_Capital__c = toCurrency16_2(result.get('regulatoryCapital'));
-        oli.DMT_Economic_Capital__c = toCurrency16_2(result.get('economicCapital'));
-        oli.DMT_Franchise_Deal__c = toCurrency16_2(result.get('franchiseDeal'));
-        oli.DMT_Net_Income_Eco__c = toCurrency16_2(result.get('bdiEco'));
-        oli.DMT_Net_Income_Reg__c = toCurrency16_2(result.get('bdiReg'));
-        oli.DMT_RORC__c = toPercent14_4(result.get('rorc'));
-        oli.DMT_RAROEC__c = toPercent14_4(result.get('raroec'));
-
-        // OpportunityLineItem-specific fields (3, note capital E/R)
-        oli.DMT_RWA_Eco__c = toCurrency16_2(result.get('economicApr'));
-        oli.DMT_RWA_Reg__c = toCurrency16_2(result.get('regulatoryApr'));
-        oli.DMT_RORC_CDD__c = toPercent14_4(result.get('rorcProspected'));
-        // Note: No clientRorc mapping for OpportunityLineItem (DMT_Global_Expected_RORC__c is Opportunity-only)
+    private static void mapCommonProfitabilityFields(DMT_Profitability_results__c record, Map<String, Object> result) {
+        record.DMT_Allin_Drawn__c = toNumber12_6(result.get('allInDb'));
+        record.DMT_Allin_Undrawn__c = toNumber12_6(result.get('allInFb'));
+        record.DMT_EAD_Eco__c = toCurrency16_2(result.get('economicEad'));
+        record.DMT_EAD_Reg__c = toCurrency16_2(result.get('regulatoryEad'));
+        record.DMT_Regulatory_Capital__c = toCurrency16_2(result.get('regulatoryCapital'));
+        record.DMT_Economic_Capital__c = toCurrency16_2(result.get('economicCapital'));
+        record.DMT_Franchise_Deal__c = toCurrency16_2(result.get('franchiseDeal'));
+        record.DMT_Net_Income_Eco__c = toCurrency16_2(result.get('bdiEco'));
+        record.DMT_Net_Income_Reg__c = toCurrency16_2(result.get('bdiReg'));
+        record.DMT_RORC__c = toPercent14_4(result.get('rorc'));
+        record.DMT_RAROEC__c = toPercent14_4(result.get('raroec'));
+        record.DMT_RWA_Eco__c = toCurrency16_2(result.get('economicApr'));
+        record.DMT_RWA_Reg__c = toCurrency16_2(result.get('regulatoryApr'));
+        record.DMT_RORC_CDD__c = toPercent14_4(result.get('rorcProspected'));
     }
     
     /**

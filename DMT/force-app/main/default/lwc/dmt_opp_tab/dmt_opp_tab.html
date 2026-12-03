@@ -96,7 +96,6 @@
                         can-edit={canEditApprovalProcessData}>
                     </c-dmt_opp_approval_details>
                 </div>
-                <c-dmt_features_selected record-id={recordId} stage-record={stageRecord} can-edit={canEditApprovalProcessData}></c-dmt_features_selected>
             </template>
         </div>
         <div data-panel-id="IBFPIPELINE" class="slds-tabs_default__content slds-hide" role="tabpanel">
@@ -107,7 +106,7 @@
 
         <div data-panel-id="underwriting" class="slds-tabs_default__content slds-hide" role="tabpanel">
             <template if:true={visiblePanels.underwriting}>
-                <c-dmt_underwriting-Form record-id={recordId}></c-dmt_underwriting-Form>
+                <c-dmt_underwriting-Form record-id={recordId} can-edit={canEditUnderwriting}></c-dmt_underwriting-Form>
             </template>
         </div>
 

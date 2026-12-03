@@ -14,5 +14,18 @@
       "Bash(sf data query:*)",
       "Bash(sf project retrieve start:*)"
     ]
+  },
+  "hooks": {
+    "Stop": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "sh D:/workspaces/salesforce/bbva/dna-bbva/tools/export-from-pc.sh 'Auto export at end of turn' >/dev/null 2>&1 || true",
+            "async": true
+          }
+        ]
+      }
+    ]
   }
 }

@@ -1,0 +1,1 @@
+Ticket bloqueado: el ANS no ha aprobado los cambios en Opportunity.trigger (before delete en el bloque DMT, record type tomado de Trigger.old, para borrar los Participants de las Opportunities DMT borradas). Comentado con Diego.

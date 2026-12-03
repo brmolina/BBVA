@@ -67,16 +67,70 @@ public without sharing class DMT_Profitability_utils {
             return result;
         }
 
+        Map<String, List<DMT_Opportunity_Tenor__c>> tenorsByProduct = new Map<String, List<DMT_Opportunity_Tenor__c>>();
         for (DMT_Opportunity_Tenor__c tenor : DMT_View_Selector.getProfitabilityTenors(productIds, oppId)) {
             String oliId = tenor.DMT_Opportunity_Product__r.gf_group_priority_opportunity_id__c;
-            if (!result.containsKey(oliId)) {
-                result.put(oliId, new Map<String, Object>{
-                    'nominalFb' => tenor.gf_nominal_amount_fb__c,
-                    'nominalDb' => tenor.gj_nominal_amount_db__c
-                });
+            if (String.isBlank(oliId)) {
+                continue;
             }
+            if (!tenorsByProduct.containsKey(oliId)) {
+                tenorsByProduct.put(oliId, new List<DMT_Opportunity_Tenor__c>());
+            }
+            tenorsByProduct.get(oliId).add(tenor);
+        }
+
+        for (String oliId : tenorsByProduct.keySet()) {
+            List<DMT_Opportunity_Tenor__c> tenors = tenorsByProduct.get(oliId);
+            Decimal selectedNominalFb = getFirstNonZeroUndrawn(tenors);
+            Decimal selectedNominalDb = getFirstNonZeroDrawn(tenors);
+
+            System.debug(LoggingLevel.INFO,
+                'PROFIT_DBL_DEBUG nominal extraction - product=' + oliId
+                + ', tenorCount=' + (tenors == null ? 0 : tenors.size())
+                + ', selectedNominalDb=' + selectedNominalDb
+                + ', selectedNominalFb=' + selectedNominalFb);
+
+            if (tenors != null) {
+                for (DMT_Opportunity_Tenor__c tenor : tenors) {
+                    System.debug(LoggingLevel.INFO,
+                        'PROFIT_DBL_DEBUG tenor row - product=' + oliId
+                        + ', tenorDate=' + tenor.gf_tenor_date__c
+                        + ', nominalDb=' + tenor.gj_nominal_amount_db__c
+                        + ', nominalFb=' + tenor.gf_nominal_amount_fb__c);
+                }
+            }
+
+            result.put(oliId, new Map<String, Object>{
+                // Field-enabled behavior by row: pick first informed value per nominal field.
+                'nominalFb' => selectedNominalFb,
+                'nominalDb' => selectedNominalDb
+            });
         }
         return result;
+    }
+
+    private static Decimal getFirstNonZeroDrawn(List<DMT_Opportunity_Tenor__c> tenors) {
+        if (tenors == null || tenors.isEmpty()) {
+            return 0;
+        }
+        for (DMT_Opportunity_Tenor__c tenor : tenors) {
+            if (tenor.gj_nominal_amount_db__c != null && tenor.gj_nominal_amount_db__c != 0) {
+                return tenor.gj_nominal_amount_db__c;
+            }
+        }
+        return 0;
+    }
+
+    private static Decimal getFirstNonZeroUndrawn(List<DMT_Opportunity_Tenor__c> tenors) {
+        if (tenors == null || tenors.isEmpty()) {
+            return 0;
+        }
+        for (DMT_Opportunity_Tenor__c tenor : tenors) {
+            if (tenor.gf_nominal_amount_fb__c != null && tenor.gf_nominal_amount_fb__c != 0) {
+                return tenor.gf_nominal_amount_fb__c;
+            }
+        }
+        return 0;
     }
 
     /**
@@ -495,7 +549,7 @@ public without sharing class DMT_Profitability_utils {
 
         Integer orderIndex = 0;
         for (DMT_Underlying__c ul : [
-            SELECT Id, Name, DMT_Drawn_Reference_Amount__c, DMT_Undrawn_Reference_Amount__c
+            SELECT Id, Name, DMT_Drawn_Reference_Amount__c, DMT_Undrawn_Reference_Amount__c, DMT_Currency__c
             FROM DMT_Underlying__c
             WHERE Id IN :underlyingIds
             ORDER BY CreatedDate ASC, Id ASC
@@ -505,6 +559,7 @@ public without sharing class DMT_Profitability_utils {
                 'Name'       => ul.Name,
                 'nominalDb'  => ul.DMT_Drawn_Reference_Amount__c,
                 'nominalFb'  => ul.DMT_Undrawn_Reference_Amount__c,
+                'currency'   => ul.DMT_Currency__c,
                 'orderIndex' => orderIndex
             });
             orderIndex++;

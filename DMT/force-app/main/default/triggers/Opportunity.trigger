@@ -25,11 +25,6 @@ trigger Opportunity on Opportunity (before insert,before update,before delete,af
             Schema.RecordTypeInfo rti = rtInfoMap.get(Trigger.new[0].RecordTypeId);
             rtDevName = (rti != null ? rti.getDeveloperName() : null);
         }
-        // CIBGLOBALD-5134 - Before delete has no Trigger.new: take the record type from Trigger.old so DMT Opportunities reach the DMT block (after delete unchanged)
-        else if (Trigger.isBefore && Trigger.isDelete && Trigger.old != null && Trigger.old.size() > 0) {
-            Schema.RecordTypeInfo rtiOld = Opportunity.SObjectType.getDescribe().getRecordTypeInfosById().get(Trigger.old[0].RecordTypeId);
-            rtDevName = (rtiOld != null ? rtiOld.getDeveloperName() : null);
-        }
 
         Map<Id,Opportunity> oldMapDeleteOppsNoDMT = new Map<Id,Opportunity>();
         if (Trigger.isDelete){
@@ -116,10 +111,6 @@ trigger Opportunity on Opportunity (before insert,before update,before delete,af
             Dmt_HandlerOpp.stampDateToProposal(trigger.new, trigger.oldMap);
             } else if (Trigger.isInsert) {
             Dmt_HandlerOpp.syncBookingEFANWithBookingCountryForNonEs(trigger.new);
-            }
-            // CIBGLOBALD-5134 - Delete the Participants of the deleted DMT Opportunities
-            else if (Trigger.isDelete) {
-            Dmt_HandlerOpp.deleteParticipantsOfDeletedOpportunities(Trigger.old);
             }
         }
     } else if(Trigger.isAfter) {

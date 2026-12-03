@@ -1,6 +1,6 @@
 /**
  * CIBGLOBALD-5134 - Tests for DMT_TeamMember_Service: deleting a Line or a DMT Opportunity deletes its Participants
- * (fired from dmt_line_trigger and the Opportunity trigger in before delete).
+ * (fired from dmt_line_trigger in before delete; the Opportunity path is called through DMT_OpportunityTriggerHandler).
  */
 @isTest
 private class DMT_TeamMember_Service_Test {
@@ -57,10 +57,11 @@ private class DMT_TeamMember_Service_Test {
 
     @isTest
     private static void deleteOpportunityDeletesItsParticipantsTest() {
-        Opportunity opp = [SELECT Id FROM Opportunity WHERE Id IN (SELECT Opportunity__c FROM DMT_TeamMember__c WHERE Name = 'opportunityOnly') LIMIT 1];
+        // CIBGLOBALD-5134 - The Opportunity.trigger call was not approved by ANS: the handler is called directly with the records a before delete would pass
+        Opportunity opp = [SELECT Id, RecordTypeId FROM Opportunity WHERE Id IN (SELECT Opportunity__c FROM DMT_TeamMember__c WHERE Name = 'opportunityOnly') LIMIT 1];
 
         Test.startTest();
-        delete opp;
+        new DMT_OpportunityTriggerHandler().deleteParticipantsOfDeletedOpportunities(new List<Opportunity>{ opp });
         Test.stopTest();
 
         Assert.areEqual(0, [SELECT COUNT() FROM DMT_TeamMember__c WHERE Name = 'opportunityOnly'], 'Participant of the deleted Opportunity is deleted');
