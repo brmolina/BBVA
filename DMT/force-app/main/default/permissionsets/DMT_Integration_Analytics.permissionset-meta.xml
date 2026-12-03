@@ -112,6 +112,11 @@
         <apexClass>DMT_CalloutTrackableRenderer</apexClass>
         <enabled>true</enabled>
     </classAccesses>
+    <!-- CIBGLOBALD-5139 -->
+    <classAccesses>
+        <apexClass>DMT_CaseTasksTable_Controller</apexClass>
+        <enabled>true</enabled>
+    </classAccesses>
     <classAccesses>
         <apexClass>DMT_Case_Steps_Controller</apexClass>
         <enabled>true</enabled>
@@ -6155,6 +6160,11 @@
         <readable>true</readable>
     </fieldPermissions>
     <fieldPermissions>
+        <editable>true</editable>
+        <field>DMT_Consolidated_Line__c.DMT_layoutType__c</field>
+        <readable>true</readable>
+    </fieldPermissions>
+    <fieldPermissions>
         <editable>false</editable>
         <field>DMT_Consolidated_Line__c.Origin__c</field>
         <readable>true</readable>
@@ -6991,7 +7001,17 @@
     </fieldPermissions>
     <fieldPermissions>
         <editable>false</editable>
+        <field>DMT_Line__c.DMT_Institution_Type__c</field>
+        <readable>true</readable>
+    </fieldPermissions>
+    <fieldPermissions>
+        <editable>false</editable>
         <field>DMT_Line__c.DMT_IsErasable__c</field>
+        <readable>true</readable>
+    </fieldPermissions>
+    <fieldPermissions>
+        <editable>false</editable>
+        <field>DMT_Line__c.DMT_Is_IFI__c</field>
         <readable>true</readable>
     </fieldPermissions>
     <fieldPermissions>
@@ -7002,6 +7022,11 @@
     <fieldPermissions>
         <editable>false</editable>
         <field>DMT_Line__c.DMT_LastLevelId__c</field>
+        <readable>true</readable>
+    </fieldPermissions>
+    <fieldPermissions>
+        <editable>false</editable>
+        <field>DMT_Line__c.DMT_Line_Approval_Template_Change__c</field>
         <readable>true</readable>
     </fieldPermissions>
     <fieldPermissions>
@@ -7477,6 +7502,11 @@
     <fieldPermissions>
         <editable>false</editable>
         <field>DMT_Opportunity_Client__c.DMT_History_Deal__c</field>
+        <readable>true</readable>
+    </fieldPermissions>
+    <fieldPermissions>
+        <editable>false</editable>
+        <field>DMT_Opportunity_Client__c.DMT_Institution_Type__c</field>
         <readable>true</readable>
     </fieldPermissions>
     <fieldPermissions>
@@ -8271,6 +8301,11 @@
     </fieldPermissions>
     <fieldPermissions>
         <editable>false</editable>
+        <field>DMT_Risk_Line_Term__c.DMT_Individual_Disposal_Approval__c</field>
+        <readable>true</readable>
+    </fieldPermissions>
+    <fieldPermissions>
+        <editable>false</editable>
         <field>DMT_Risk_Line_Term__c.DMT_Init_Term__c</field>
         <readable>true</readable>
     </fieldPermissions>
@@ -8792,6 +8827,12 @@
     <fieldPermissions>
         <editable>false</editable>
         <field>DMT_TeamMember__c.User__c</field>
+        <readable>true</readable>
+    </fieldPermissions>
+    <!-- CIBGLOBALD-5139 -->
+    <fieldPermissions>
+        <editable>true</editable>
+        <field>DMT_User_Table_Preference__c.DMT_Preferences__c</field>
         <readable>true</readable>
     </fieldPermissions>
     <fieldPermissions>
@@ -9941,6 +9982,11 @@
     </fieldPermissions>
     <fieldPermissions>
         <editable>false</editable>
+        <field>Opportunity.DMT_Opp_Approval_Template_Change__c</field>
+        <readable>true</readable>
+    </fieldPermissions>
+    <fieldPermissions>
+        <editable>false</editable>
         <field>Opportunity.DMT_Opp_Id__c</field>
         <readable>true</readable>
     </fieldPermissions>
@@ -9952,6 +9998,11 @@
     <fieldPermissions>
         <editable>false</editable>
         <field>Opportunity.DMT_Opportunity_amount__c</field>
+        <readable>true</readable>
+    </fieldPermissions>
+    <fieldPermissions>
+        <editable>false</editable>
+        <field>OpportunityLineItem.DMT_ConstructionCompletionDate__c</field>
         <readable>true</readable>
     </fieldPermissions>
     <fieldPermissions>
@@ -11805,6 +11856,17 @@
         <object>DMT_TeamMember__c</object>
         <viewAllFields>false</viewAllFields>
         <viewAllRecords>true</viewAllRecords>
+    </objectPermissions>
+    <!-- CIBGLOBALD-5139 -->
+    <objectPermissions>
+        <allowCreate>true</allowCreate>
+        <allowDelete>true</allowDelete>
+        <allowEdit>true</allowEdit>
+        <allowRead>true</allowRead>
+        <modifyAllRecords>false</modifyAllRecords>
+        <object>DMT_User_Table_Preference__c</object>
+        <viewAllFields>false</viewAllFields>
+        <viewAllRecords>false</viewAllRecords>
     </objectPermissions>
     <objectPermissions>
         <allowCreate>false</allowCreate>

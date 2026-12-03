@@ -232,3 +232,18 @@
         max-width: 12rem;
     }
 }
+/* CIBGLOBALD-5139 - Active column filters line */
+.column-filter-pills {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 0.25rem;
+    padding: 0.25rem 1rem 0.5rem;
+}
+
+.column-filter-pills__label {
+    font-size: 0.75rem;
+    font-weight: 600;
+    color: var(--slds-g-color-on-surface-2, #444444);
+    margin-right: 0.25rem;
+}

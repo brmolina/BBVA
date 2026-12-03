@@ -85,6 +85,10 @@
         <enabled>true</enabled>
     </classAccesses>
     <classAccesses>
+        <apexClass>DMT_CaseTasksTable_Controller</apexClass>
+        <enabled>true</enabled>
+    </classAccesses>
+    <classAccesses>
         <apexClass>DMT_Case_Steps_Controller</apexClass>
         <enabled>true</enabled>
     </classAccesses>
@@ -869,6 +873,11 @@
     <fieldPermissions>
         <editable>false</editable>
         <field>DMT_Line__c.DMT_ID_User__c</field>
+        <readable>true</readable>
+    </fieldPermissions>
+    <fieldPermissions>
+        <editable>false</editable>
+        <field>DMT_Line__c.DMT_Is_IFI__c</field>
         <readable>true</readable>
     </fieldPermissions>
     <fieldPermissions>
@@ -1703,6 +1712,13 @@
     </fieldPermissions>
     <fieldPermissions>
         <editable>true</editable>
+        <field>DMT_User_Table_Preference__c.DMT_Preferences__c</field>
+        <readable>true</readable>
+    </fieldPermissions>
+    <fieldPermissions><editable>false</editable><field>Opportunity.DES_Booking_Geography__c</field><readable>true</readable></fieldPermissions>
+    <fieldPermissions><editable>false</editable><field>Opportunity.DMT_Opportunity_amount__c</field><readable>true</readable></fieldPermissions>
+    <fieldPermissions>
+        <editable>true</editable>
         <field>Local_Client_EGS__c.company_customer_id__c</field>
         <readable>true</readable>
     </fieldPermissions>
@@ -2400,6 +2416,16 @@
         <allowRead>true</allowRead>
         <modifyAllRecords>false</modifyAllRecords>
         <object>DMT_TeamMember__c</object>
+        <viewAllFields>false</viewAllFields>
+        <viewAllRecords>false</viewAllRecords>
+    </objectPermissions>
+    <objectPermissions>
+        <allowCreate>true</allowCreate>
+        <allowDelete>true</allowDelete>
+        <allowEdit>true</allowEdit>
+        <allowRead>true</allowRead>
+        <modifyAllRecords>false</modifyAllRecords>
+        <object>DMT_User_Table_Preference__c</object>
         <viewAllFields>false</viewAllFields>
         <viewAllRecords>false</viewAllRecords>
     </objectPermissions>

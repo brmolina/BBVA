@@ -1,0 +1,31 @@
+/* CIBGLOBALD-5139 - Case Tasks table settings modal */
+.format-grid {
+    display: flex;
+    flex-direction: column;
+    gap: 0.5rem;
+}
+
+.format-row {
+    display: grid;
+    grid-template-columns: minmax(8rem, 1.2fr) minmax(12rem, 1.5fr) minmax(8rem, 1.3fr);
+    align-items: center;
+    gap: 0.75rem;
+}
+
+.format-row__label {
+    font-weight: 600;
+}
+
+.footer {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    width: 100%;
+}
+
+@media (max-width: 48em) {
+    .format-row {
+        grid-template-columns: 1fr;
+        gap: 0.25rem;
+    }
+}

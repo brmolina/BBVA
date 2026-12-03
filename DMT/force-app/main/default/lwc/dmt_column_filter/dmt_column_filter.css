@@ -1,0 +1,57 @@
+/* CIBGLOBALD-5139 - Column filter popover */
+.column-filter {
+    max-width: none;
+    box-shadow: var(--slds-g-shadow-2, 0 4px 16px rgba(0, 0, 0, 0.2));
+}
+
+.column-filter__header {
+    padding: 0.5rem 0.75rem;
+}
+
+.column-filter__body {
+    padding: 0.5rem 0.75rem;
+}
+
+.column-filter__select-all {
+    margin-top: 0.5rem;
+    padding-bottom: 0.25rem;
+    border-bottom: var(--slds-g-sizing-border-1, 1px) solid var(--slds-g-color-border-1, #e5e5e5);
+}
+
+.column-filter__list {
+    max-height: 240px;
+    overflow-y: auto;
+    margin-top: 0.25rem;
+}
+
+.column-filter__item {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 0.5rem;
+    padding: 0.125rem 0;
+}
+
+.column-filter__checkbox {
+    min-width: 0;
+    flex: 1 1 auto;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+
+.column-filter__count {
+    flex: 0 0 auto;
+    font-size: 0.75rem;
+    color: var(--slds-g-color-on-surface-1, #706e6b);
+    background: var(--slds-g-color-surface-container-2, #f3f3f3);
+    border-radius: 0.75rem;
+    padding: 0 0.5rem;
+}
+
+.column-filter__footer {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    padding: 0.5rem 0.75rem;
+}

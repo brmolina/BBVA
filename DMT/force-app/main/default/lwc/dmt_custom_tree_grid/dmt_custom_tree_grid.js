@@ -3,7 +3,32 @@ import DMT_No_Records from '@salesforce/label/c.DMT_No_Records';
 
 export default class Dmt_custom_tree_grid extends LightningElement {
 
-    @api columns;
+    // CIBGLOBALD-5139 - Personalised tables (Case Tasks, dmt_case_tasks_alternative) set enable-personalization: header
+    // filter buttons, saved widths, resize and filter events. Without it the grid behaves as before (Case record pages).
+    @api enablePersonalization = false;
+    _columns;
+
+    // CIBGLOBALD-5139 - Personalised tables rebuild the cells when the column set or a format changes
+    @api
+    get columns() {
+        return this._columns;
+    }
+    set columns(value) {
+        this._columns = value;
+        if (this.enablePersonalization && this._modelData && value) {
+            this.processedDataForSearch = [];
+            this.processData();
+        }
+    }
+
+    // CIBGLOBALD-5139 - Saved widths by fieldName (px), applied when the grid loads or the preferences change
+    @api
+    get initialWidths() {
+        return this.columnWidths;
+    }
+    set initialWidths(value) {
+        this.columnWidths = value ? { ...value } : {};
+    }
     @api columnsParent;
     @api columnsChildren;
     @track processedData;
@@ -57,12 +82,20 @@ export default class Dmt_custom_tree_grid extends LightningElement {
     get columnsWithResize() {
         return (this.columns || []).map(col => {
             const width = this.columnWidths[col.fieldName];
+            // CIBGLOBALD-5139 - Filter button of personalised tables, highlighted when the column is filtered
+            const showFilter = this.enablePersonalization && col.filterable === true;
             return {
                 ...col,
                 widthStyle: width ? `width: ${width}px; min-width: ${width}px;` : '',
                 sortIconClass: col.sortDirection === 'asc'
                 ? 'sort-icon sort-icon-asc'
-                : 'sort-icon'
+                : 'sort-icon',
+                showFilter, // CIBGLOBALD-5139
+                headerWrapperClass: showFilter ? 'slds-truncate column-header-wrapper has-filter' : 'slds-truncate column-header-wrapper', // CIBGLOBALD-5139
+                filterButtonClass: col.isFiltered ? 'column-filter-button column-filter-button_active' : 'column-filter-button', // CIBGLOBALD-5139
+                filterIconVariant: col.isFiltered ? 'inverse' : '', // CIBGLOBALD-5139
+                filterTitle: col.isFiltered ? `Filter on ${col.label} (active)` : `Filter ${col.label}`, // CIBGLOBALD-5139
+                resizeHandleClass: col.fieldName === this.resizingField ? 'resize-handle resize-handle_active' : 'resize-handle' // CIBGLOBALD-5139
             };
         });
     }
@@ -175,7 +208,7 @@ export default class Dmt_custom_tree_grid extends LightningElement {
             let newParentItemKey;
             itemAux.originalItem = JSON.parse(JSON.stringify(item));
             if (item.hasOwnProperty('sameAsSubItems') && item.sameAsSubItems == true) {
-                const rowCells = this.columns.map(col => ({
+                const rowCells = this.columns.map((col, index) => ({
                     fieldName: col.fieldName,
                     fieldNameLabel: col.label,
                     value: item[col.fieldName] ? item[col.fieldName] : '',
@@ -183,6 +216,11 @@ export default class Dmt_custom_tree_grid extends LightningElement {
                     isModal: col.type == 'url' && item[col.fieldName].urlValue && item[col.fieldName].urlValue.startsWith('c-') ? true : false,
                     urlLabel: col.type == 'url' ? item[col.fieldName].urlLabel : '',
                     urlValue: col.type == 'url' ? item[col.fieldName].urlValue : '',
+                    // CIBGLOBALD-5139 - Link target per column (Case Tasks: TASK opens a new tab wherever it is); default keeps the old rule: new tab only in the first column
+                    urlTarget: col.urlTarget || (index === 0 ? '_blank' : '_self'),
+                    // CIBGLOBALD-5139 - Wrapped text columns (format text_wrap) grow the row instead of cutting the text
+                    tdClass: 'slds-p-left_large' + (index === 0 || col.wrap || col.fullWidth ? '' : ' shortWidth') + (col.wrap ? ' cell-wrap' : ''),
+                    divClass: col.wrap ? 'cell-wrap-content' : 'slds-truncate',
                     caseDescription: item.caseDescription ? item.caseDescription : ''
                 }));
                 itemAux.isStandardView = true;
@@ -455,9 +493,36 @@ export default class Dmt_custom_tree_grid extends LightningElement {
     }
 
     handleColumnResizeEnd() {
+        const resizedField = this.resizingField; // CIBGLOBALD-5139
         this.isResizingColumn = false;
         this.resizingField = null;
         this.removeColumnResizeListeners();
+        // CIBGLOBALD-5139 - Enhancement fix to existing process: the browser fires a click on the header after the mouse is
+        // released, which sorted the table (spinner) after every resize; that one click is ignored
+        this._ignoreHeaderClick = true;
+        setTimeout(() => {
+            this._ignoreHeaderClick = false;
+        }, 0);
+        // CIBGLOBALD-5139 - Personalised tables save the new width (dmt_case_tasks_alternative)
+        if (this.enablePersonalization && resizedField && this.columnWidths[resizedField]) {
+            this.dispatchEvent(new CustomEvent('columnresize', {
+                detail: { fieldName: resizedField, width: this.columnWidths[resizedField] }
+            }));
+        }
+    }
+
+    /**
+     * CIBGLOBALD-5139 - Opens the column filter of a personalised table: the parent (dmt_case_tasks_alternative) computes
+     * the values and shows the popover next to the button. The click does not sort the column.
+     */
+    handleFilterClick(event) {
+        event.preventDefault();
+        event.stopPropagation();
+        const fieldName = event.currentTarget.dataset.field;
+        const box = event.currentTarget.getBoundingClientRect();
+        this.dispatchEvent(new CustomEvent('columnfilteropen', {
+            detail: { fieldName, rect: { left: box.left, right: box.right, top: box.top, bottom: box.bottom } }
+        }));
     }
 
     addColumnResizeListeners() {
@@ -531,7 +596,7 @@ export default class Dmt_custom_tree_grid extends LightningElement {
 
     handleHeaderClick(event) {
         // Si el clic viene del handle de resize, no disparamos sort
-        if (event.target.closest('.resize-handle')) {
+        if (this._ignoreHeaderClick || event.target.closest('.resize-handle') || event.target.closest('.column-filter-button')) { // CIBGLOBALD-5139
             return;
         }
         const fieldName = event.currentTarget.dataset.field;

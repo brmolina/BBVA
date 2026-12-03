@@ -16,8 +16,9 @@
         <template lwc:if={item.isStandardView}>
             <template iterator:it={item.cells} for:index="index">
                 <template lwc:if={it.first}>
-                    <td key={it.value.fieldName} data-label={it.value.fieldNameLabel} class="slds-p-left_large">
-                        <div class="slds-truncate" style={indentStyle}>
+                    <!-- CIBGLOBALD-5139 - cell classes and link target come from the grid (column wrap, column link target) -->
+                    <td key={it.value.fieldName} data-label={it.value.fieldNameLabel} class={it.value.tdClass}>
+                        <div class={it.value.divClass} style={indentStyle}>
                             <template lwc:if={hasChildren}>
                                 <template lwc:if={it.first}>
                                     <button class="slds-button slds-button_icon slds-m-right_x-small" onclick={toggleExpand} data-id={item.itemKey}>
@@ -30,7 +31,7 @@
                                     <a class="custom-url" onclick={handleOpenModalClick}>{it.value.urlLabel}</a>
                                 </template>
                                 <template lwc:else>
-                                    <lightning-formatted-url value={it.value.urlValue} tooltip={it.value.urlLabel} label={it.value.urlLabel} target="_blank"></lightning-formatted-url>
+                                    <lightning-formatted-url value={it.value.urlValue} tooltip={it.value.urlLabel} label={it.value.urlLabel} target={it.value.urlTarget}></lightning-formatted-url>
                                 </template>
                             </template>
                             <template lwc:else>
@@ -42,8 +43,9 @@
                     </td>
                 </template>
                 <template lwc:else>
-                    <td key={it.value.fieldName} data-label={it.value.fieldNameLabel} class="slds-p-left_large shortWidth">
-                        <div class="slds-truncate" style={indentStyle}>
+                    <!-- CIBGLOBALD-5139 - indent only in the first cell (child rows were shifted right against the headers) -->
+                    <td key={it.value.fieldName} data-label={it.value.fieldNameLabel} class={it.value.tdClass}>
+                        <div class={it.value.divClass}>
                             <template lwc:if={hasChildren}>
                                 <template lwc:if={it.first}>
                                     <button class="slds-button slds-button_icon slds-m-right_x-small" onclick={toggleExpand} data-id={item.itemKey}>
@@ -56,7 +58,7 @@
                                     <a class="custom-url" onclick={handleOpenModalClick}>{it.value.urlLabel}</a>
                                 </template>
                                 <template lwc:else>
-                                    <lightning-formatted-url value={it.value.urlValue} tooltip={it.value.urlLabel} label={it.value.urlLabel} target="_self"></lightning-formatted-url>
+                                    <lightning-formatted-url value={it.value.urlValue} tooltip={it.value.urlLabel} label={it.value.urlLabel} target={it.value.urlTarget}></lightning-formatted-url>
                                 </template>
                             </template>
                             <template lwc:else>

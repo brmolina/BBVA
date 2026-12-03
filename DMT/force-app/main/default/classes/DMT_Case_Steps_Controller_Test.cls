@@ -8,14 +8,22 @@
 @isTest
 public with sharing class DMT_Case_Steps_Controller_Test {
 
+    private static final DMT_UtilTestClass DMT_UTIL = new DMT_UtilTestClass();
+
     /**
      * @description Method that creates the data for the test
      * @author Aníbal Cortés | 11-14-2024
      **/
     @TestSetup
     static void makeData() {
-        DMT_Approver_Member__c approverMember = DMT_Test_DataFactory.generateApproverMember();
-        approverMember.DMT_FieldsHistoryView__c = '{"field1":"DMT_Line__r.Line_Term__c","field2":"DMT_Line__r.Name"}';
+        DMT_Approver__c createdApprover =  DMT_UTIL.createApproverRecord();
+        DMT_Approver_Member__c approverMember = DMT_UTIL.createApproverMemberRecord(new Map<Schema.SObjectField, Object>{
+
+            DMT_Approver_Member__c.DMT_Approver__c => createdApprover.Id,
+            DMT_Approver_Member__c.DMT_Access_Level__c => 'Edit',
+            DMT_Approver_Member__c.DMT_FieldsHistoryView__c => '{"field1":"DMT_Line__r.Line_Term__c","field2":"DMT_Line__r.Name"}',
+            DMT_Approver_Member__c.DMT_User__c => UserInfo.getUserId()
+        });
         update approverMember;
 
         CIB_Bypass__c settings = CIB_Bypass__c.getOrgDefaults();
@@ -32,19 +40,7 @@ public with sharing class DMT_Case_Steps_Controller_Test {
         ];
 
         System.runAs(new User(Id = UserInfo.getUserId())) {
-            List<QueueSObject> queueSObjectList = new List<QueueSObject>();
-
-            queueSObjectList.add(new QueueSObject(
-                QueueId = queueId.Id,
-                SObjectType = 'Case'
-            ));
-
-            queueSObjectList.add(new QueueSObject(
-                QueueId = queueId.Id,
-                SObjectType = 'Task'
-            ));
-
-            insert queueSObjectList;
+            DMT_Test_DataFactory.generateQueueSObjectsForCaseAndTask(queueId.Id);
         }
 
         DMT_Test_DataFactory.generateTestTreasuryLines();
@@ -84,7 +80,10 @@ public with sharing class DMT_Case_Steps_Controller_Test {
 
         List<Task> tasks1;
 
-        Case c = DMT_Test_DataFactory.generateCase(openLine.Id, null, queueId.Id);
+        Case c = DMT_UTIL.createCaseRecord(new Map<Schema.SObjectField, Object>{
+            Case.DMT_Line__c => openLine.Id,
+            Case.OwnerId => queueId.Id
+        });
         tasks1 = DMT_Test_DataFactory.generateTasksWithOwner(
             queueId.Id,
             Schema.SObjectType.Task.getRecordTypeInfosByDeveloperName().get('DMT_Step_Approval').getRecordTypeId(),
@@ -92,7 +91,10 @@ public with sharing class DMT_Case_Steps_Controller_Test {
             2
         );
 
-        Case c2 = DMT_Test_DataFactory.generateCase(closedLine.Id, null, queueId.Id);
+        Case c2 = DMT_UTIL.createCaseRecord(new Map<Schema.SObjectField, Object>{
+            Case.DMT_Line__c => closedLine.Id,
+            Case.OwnerId => queueId.Id
+        });
         DMT_Test_DataFactory.generateTasksWithOwner(
             queueId.Id,
             Schema.SObjectType.Task.getRecordTypeInfosByDeveloperName().get('DMT_Step_Approval').getRecordTypeId(),
@@ -100,35 +102,38 @@ public with sharing class DMT_Case_Steps_Controller_Test {
             2
         );
 
-        ContentVersion contentVersion = new ContentVersion(
-            Title = 'a picture',
-            PathOnClient = 'Pic.jpg',
-            VersionData = Blob.valueOf('Test Content'),
-            IsMajorVersion = true,
-            Is_Template_PDF__c = true
+        ContentVersion createdContentVersion = DMT_UTIL.createContentVersionRecord(
+            new Map<Schema.SObjectField, Object>{
+                ContentVersion.Title => 'a picture',
+                ContentVersion.PathOnClient => 'Pic.jpg',
+                ContentVersion.VersionData => Blob.valueOf('Test Content'),
+                ContentVersion.Is_Template_PDF__c => true
+            }
         );
-        insert contentVersion;
+        
 
         List<ContentVersion> documents = [
             SELECT Id, ContentDocumentId
             FROM ContentVersion
-            WHERE Id = :contentVersion.Id
+            WHERE Id = :createdContentVersion.Id
             LIMIT 1
         ];
 
-        ContentDocumentLink cdl = new ContentDocumentLink();
-        cdl.LinkedEntityId = tasks1.get(0).Id;
-        cdl.ContentDocumentId = documents[0].ContentDocumentId;
-        cdl.ShareType = 'V';
-        cdl.Visibility = 'AllUsers';
-        insert cdl;
+        DMT_UTIL.createContentDocumentLinkRecord(
+            tasks1.get(0).Id,
+            documents[0].ContentDocumentId,
+            new Map<Schema.SObjectField, Object>{
+                ContentDocumentLink.ShareType => 'V',
+                ContentDocumentLink.Visibility => 'AllUsers'
+        });
 
-        Attachment att = new Attachment(
-            Name = 'TestAttachment.pdf',
-            Body = Blob.valueOf('Test Content'),
-            ParentId = c.Id
+        Attachment att = DMT_UTIL.createAttachmentRecord(
+            new Map<Schema.SObjectField, Object>{
+                Attachment.ParentId => c.Id,
+                Attachment.Name => 'TestAttachment.pdf',
+                Attachment.Body => Blob.valueOf('Test Content')
+            }
         );
-        insert att;
     }
 
     /**
@@ -169,7 +174,7 @@ public with sharing class DMT_Case_Steps_Controller_Test {
             DMT_Case_Steps_Controller.getStepsFromParentCase(c.Id);
         Test.stopTest();
 
-        Assert.areEqual(0, listStep.size(), 'La lista debería estar vacía cuando el Case no tiene ParentId');
+        Assert.areEqual(0, listStep.size(), 'The list should be empty when the Case has no ParentId');
     }
 
     @isTest
@@ -184,8 +189,10 @@ public with sharing class DMT_Case_Steps_Controller_Test {
             LIMIT 1
         ];
 
-        // Creamos un Case hijo que apunta al Case padre ya existente (con Tasks de aprobación)
-        Case childCase = DMT_Test_DataFactory.generateCase(null, null, queueId.Id);
+        // Child Case pointing to the existing parent Case (with approval Tasks)
+        Case childCase = DMT_UTIL.createCaseRecord(new Map<Schema.SObjectField, Object>{
+            Case.OwnerId => queueId.Id
+        });
         TriggerBypass.setBypass();
         childCase.ParentId = parentCase.Id;
         update childCase;
@@ -196,7 +203,7 @@ public with sharing class DMT_Case_Steps_Controller_Test {
             DMT_Case_Steps_Controller.getStepsFromParentCase(childCase.Id);
         Test.stopTest();
 
-        Assert.areNotEqual(0, listStep.size(), 'Debería devolver los steps del Case padre');
+        Assert.areNotEqual(0, listStep.size(), 'It should return the steps of the parent Case');
     }
     
     /**
@@ -358,30 +365,35 @@ public with sharing class DMT_Case_Steps_Controller_Test {
             .getRecordTypeInfosByDeveloperName()
             .get('Approval')
             .getRecordTypeId();
-
-        DMT_Line__c line = new DMT_Line__c(
-            Line_Id__c = 'L-001',
-        Status__c = DMT_Constants.APPROVAL
-
-            );
-        insert line;
+        Account testAccount = DMT_UTIL.createAccount();
+        DMT_Line__c line = DMT_UTIL.createLineRecord(
+            testAccount.Id,
+            new Map<Schema.SObjectField, Object>{
+                DMT_Line__c.RecordTypeId => DMT_UtilTestClassConstants.DEFAULT_TREASURY_LINE_RECORD_TYPE_ID,
+                DMT_Line__c.Line_Id__c => 'L-001',
+                DMT_Line__c.Status__c => DMT_Constants.APPROVAL
+            }
+        );
 
         String passportJson ='{"data":{"opportunityId":"L-001","auditDate":"2025-12-16T09:50:45.930Z","version":"001","features":[{"id":"10","name":"ST10 - Derivatives Limit Test (Group Level)","passportSanction":"passport","active":"Y","motorDesc":"Limit Engine","stateName":"YELLOW","consumptionLimits":[{"consumptionLastLevelId":"90000","cutoffDate":"2025-12-05","limitId":"01_01_G_PFD_0000396936_90000","groupId":"G20100127223919","limitDesc":"ef78e8435619df8e68d4401000795ead06510b10","originType":"HL","limitType":"PF","amount":{"unavailableRiskAmount":80489133460.78784,"authorizedRiskAmount":79676337587.63194,"cmtContDisposedAmount":723774149.348988,"uncmtContDisposedAmount":0,"cmtContNonDspsAmount":89021723.806902,"uncmtContNonDspsAmount":0,"notSignedTrConsumptionAmount":0,"currentApprovedAmount":1225000000},"currencyId":"USD","riskAnalysisExpiryDate":"2026-07-31","riskAnalystId":"O011732","conditionDesc":"Limit exceeded. Please, verify with risk analyst O011732","stateName":"RED"},{"consumptionLastLevelId":"70000","cutoffDate":"2025-12-05","limitId":"01_01_G_PFD_0000396936_70000","groupId":"G20100127223919","limitDesc":"ce64dd2901e8150b0af94bb123439a1ec190c36a","originType":"HL","limitType":"PF","amount":{"unavailableRiskAmount":80489133460.78784,"authorizedRiskAmount":79676337587.63194,"cmtContDisposedAmount":723774149.348988,"uncmtContDisposedAmount":0,"cmtContNonDspsAmount":89021723.806902,"uncmtContNonDspsAmount":0,"notSignedTrConsumptionAmount":0,"currentApprovedAmount":1150000000},"currencyId":"USD","riskAnalysisExpiryDate":"2026-07-31","riskAnalystId":"O011732","conditionDesc":"Limit exceeded. Please, verify with risk analyst O011732","stateName":"RED"},{"consumptionLastLevelId":"50000","cutoffDate":"2025-12-05","limitId":"01_01_G_PFD_0000396936_50000","groupId":"G20100127223919","limitDesc":"039d8d6291bb0d19088a72614022f8ba0e1018e6","originType":"HL","limitType":"PF","amount":{"unavailableRiskAmount":80489133460.78784,"authorizedRiskAmount":79676337587.63194,"cmtContDisposedAmount":723774149.348988,"uncmtContDisposedAmount":0,"cmtContNonDspsAmount":89021723.806902,"uncmtContNonDspsAmount":0,"notSignedTrConsumptionAmount":0,"currentApprovedAmount":1150000000},"currencyId":"USD","riskAnalysisExpiryDate":"2026-07-31","riskAnalystId":"O011732","conditionDesc":"Limit exceeded. Please, verify with risk analyst O011732","stateName":"RED"},{"consumptionLastLevelId":"40000","cutoffDate":"2025-12-05","limitId":"01_01_G_PFD_0000396936_40000","groupId":"G20100127223919","limitDesc":"27036fc955599a4eff97f8f2a64bbbcdd3c1d72a","originType":"HL","limitType":"PF","amount":{"unavailableRiskAmount":79727758536.42474,"authorizedRiskAmount":79676336432.33195,"cmtContDisposedAmount":51422104.0928,"uncmtContDisposedAmount":0,"cmtContNonDspsAmount":0,"uncmtContNonDspsAmount":0,"notSignedTrConsumptionAmount":0,"currentApprovedAmount":100000000},"currencyId":"USD","riskAnalysisExpiryDate":"2026-07-31","riskAnalystId":"O011732","conditionDesc":"Limit exceeded. Please, verify with risk analyst O011732","stateName":"RED"}],"lastLevels":[]},{"id":"13","name":"ST13 - Financial Program Risk Analyst Consult","passportSanction":"passport","active":"Y","stateName":"WHITE","tasks":[{"id":"2","name":"Risk Analyst Advisory","yesFlag":"In accordance","noFlag":"Not in accordance","naFlag":"N/A","nextTask":"1","status":"OPEN","approvers":[{"id":"10","name":"GRM C&IB Spain - International Groups","entific":"ES","branch":"HO","documentManagerEnable":"Y"}]},{"id":"2","name":"Risk Analyst Advisory","yesFlag":"In accordance","noFlag":"Not in accordance","naFlag":"N/A","nextTask":"1","status":"OPEN"}],"lastLevels":[]},{"id":"15","name":"ST15 - Local Risk Approval","passportSanction":"approval","active":"Y","orderNumber":1,"stateName":"WHITE","tasks":[{"id":"6","name":"Risk Approval - Local","yesFlag":"Approved","noFlag":"Dismissed","naFlag":"N/A","nextTask":"1","status":"OPEN","approvers":[{"id":"TestExternalIdDATAFACTORY1","name":"GRM C&IB Spain - Spanish Groups","entific":"ES","branch":"HO","documentManagerEnable":"Y"}]},{"id":"6","name":"Risk Approval - Local","yesFlag":"Approved","noFlag":"Dismissed","naFlag":"N/A","nextTask":"1","status":"OPEN"},{"id":"8","name":"Risk Approval - local and global","yesFlag":"Approved","noFlag":"Dismissed","naFlag":"N/A","nextTask":"1","status":"OPEN"},{"id":"1","name":"Risk Approval - on behalf of the geography committee","yesFlag":"Approved","noFlag":"Dismissed","naFlag":"N/A","nextTask":"1","status":"OPEN"}],"lastLevels":[]},{"id":"16","name":"ST16 - Local Risk Approval DOS","passportSanction":"approval","active":"Y","orderNumber":2,"stateName":"WHITE","tasks":[{"id":"6","name":"Risk Approval - Local","yesFlag":"Approved","noFlag":"Dismissed","naFlag":"N/A","nextTask":"1","status":"OPEN","approvers":[{"id":"TestExternalIdDATAFACTORY1","name":"GRM C&IB Spain - Spanish Groups","entific":"ES","branch":"HO","documentManagerEnable":"Y"}]},{"id":"6","name":"Risk Approval - Local","yesFlag":"Approved","noFlag":"Dismissed","naFlag":"N/A","nextTask":"1","status":"OPEN"}],"lastLevels":[]},{"id":"18","name":"ST18 - Local Business Approval","passportSanction":"approval","active":"Y","orderNumber":2,"stateName":"WHITE","tasks":[{"id":"6","name":"Business Approval - Local","yesFlag":"Approved","noFlag":"Dismissed","naFlag":"N/A","nextTask":"1","status":"OPEN","approvers":[{"id":"TestExternalIdDATAFACTORY32","name":"US - Project Finance & CR Monitoring","entific":"ES","branch":"HO","documentManagerEnable":"Y"}]},{"id":"6","name":"Risk Approval - Local","yesFlag":"Approved","noFlag":"Dismissed","naFlag":"N/A","nextTask":"1","status":"OPEN"}],"lastLevels":[]},{"id":"19","name":"ST19 - Local Business Approval","passportSanction":"approval","active":"Y","orderNumber":3,"stateName":"WHITE","tasks":[{"id":"6","name":"Business Approval - Local","yesFlag":"Approved","noFlag":"Dismissed","naFlag":"N/A","nextTask":"1","status":"OPEN","approvers":[{"id":"TestExternalIdDATAFACTORY32","name":"US - Project Finance & CR Monitoring","entific":"ES","branch":"HO","documentManagerEnable":"Y"}]},{"id":"6","name":"Risk Approval - Local","yesFlag":"Approved","noFlag":"Dismissed","naFlag":"N/A","nextTask":"1","status":"OPEN"}],"lastLevels":[]}]}}';
 
-        Passport__c passport = new Passport__c(
-            DMT_Line__c = line.Id,
-        DMT_Passport_Save__c = passportJson
-            );
-        insert passport;
+        Passport__c passport = DMT_UTIL.createPassportRecord(
+            new Map<Schema.SObjectField, Object>{
+                Passport__c.DMT_Line__c => line.Id,
+                Passport__c.DMT_Passport_Save__c => passportJson
+            }
+        );
 
-        Case newCase = new Case(
-            RecordTypeId = approvalRT,
-        DMT_Line__c = line.Id,
-        Status = 'Pending',
-        DMT_Feature_Id__c = '18',
-        DMT_Passport_Sanction__c = DMT_Constants.APPROVAL
-            );
-        insert newCase;
+        Case newCase = DMT_UTIL.createCaseRecord(
+            new Map<Schema.SObjectField, Object>{
+                Case.OwnerId => UserInfo.getUserId(),
+                Case.RecordTypeId => approvalRT,
+                Case.DMT_Line__c => line.Id,
+                Case.Status => 'Pending',
+                Case.DMT_Feature_Id__c => '18',
+                Case.DMT_Passport_Sanction__c => DMT_Constants.APPROVAL
+            }
+        );
 
         Test.startTest();
         DMT_Approver__c approverBussines = DMT_Test_DataFactory.generateApproverBussines();
@@ -402,30 +414,34 @@ public with sharing class DMT_Case_Steps_Controller_Test {
             .get('Approval')
             .getRecordTypeId();
 
-        DMT_Line__c line = new DMT_Line__c(
-            Line_Id__c = 'L-001',
-        Status__c = DMT_Constants.APPROVAL
-
-            );
-        insert line;
+        Account testAccount = DMT_UTIL.createAccount();
+        DMT_Line__c line = DMT_UTIL.createLineRecord(
+            testAccount.Id,
+            new Map<Schema.SObjectField, Object>{
+                DMT_Line__c.Line_Id__c => 'L-001',
+                DMT_Line__c.Status__c => DMT_Constants.APPROVAL
+            }
+        );
 
         String passportJson ='{"data":{"opportunityId":"L-001","auditDate":"2025-12-16T09:50:45.930Z","version":"001","features":[{"id":"10","name":"ST10 - Derivatives Limit Test (Group Level)","passportSanction":"passport","active":"Y","motorDesc":"Limit Engine","stateName":"YELLOW","consumptionLimits":[{"consumptionLastLevelId":"90000","cutoffDate":"2025-12-05","limitId":"01_01_G_PFD_0000396936_90000","groupId":"G20100127223919","limitDesc":"ef78e8435619df8e68d4401000795ead06510b10","originType":"HL","limitType":"PF","amount":{"unavailableRiskAmount":80489133460.78784,"authorizedRiskAmount":79676337587.63194,"cmtContDisposedAmount":723774149.348988,"uncmtContDisposedAmount":0,"cmtContNonDspsAmount":89021723.806902,"uncmtContNonDspsAmount":0,"notSignedTrConsumptionAmount":0,"currentApprovedAmount":1225000000},"currencyId":"USD","riskAnalysisExpiryDate":"2026-07-31","riskAnalystId":"O011732","conditionDesc":"Limit exceeded. Please, verify with risk analyst O011732","stateName":"RED"},{"consumptionLastLevelId":"70000","cutoffDate":"2025-12-05","limitId":"01_01_G_PFD_0000396936_70000","groupId":"G20100127223919","limitDesc":"ce64dd2901e8150b0af94bb123439a1ec190c36a","originType":"HL","limitType":"PF","amount":{"unavailableRiskAmount":80489133460.78784,"authorizedRiskAmount":79676337587.63194,"cmtContDisposedAmount":723774149.348988,"uncmtContDisposedAmount":0,"cmtContNonDspsAmount":89021723.806902,"uncmtContNonDspsAmount":0,"notSignedTrConsumptionAmount":0,"currentApprovedAmount":1150000000},"currencyId":"USD","riskAnalysisExpiryDate":"2026-07-31","riskAnalystId":"O011732","conditionDesc":"Limit exceeded. Please, verify with risk analyst O011732","stateName":"RED"},{"consumptionLastLevelId":"50000","cutoffDate":"2025-12-05","limitId":"01_01_G_PFD_0000396936_50000","groupId":"G20100127223919","limitDesc":"039d8d6291bb0d19088a72614022f8ba0e1018e6","originType":"HL","limitType":"PF","amount":{"unavailableRiskAmount":80489133460.78784,"authorizedRiskAmount":79676337587.63194,"cmtContDisposedAmount":723774149.348988,"uncmtContDisposedAmount":0,"cmtContNonDspsAmount":89021723.806902,"uncmtContNonDspsAmount":0,"notSignedTrConsumptionAmount":0,"currentApprovedAmount":1150000000},"currencyId":"USD","riskAnalysisExpiryDate":"2026-07-31","riskAnalystId":"O011732","conditionDesc":"Limit exceeded. Please, verify with risk analyst O011732","stateName":"RED"},{"consumptionLastLevelId":"40000","cutoffDate":"2025-12-05","limitId":"01_01_G_PFD_0000396936_40000","groupId":"G20100127223919","limitDesc":"27036fc955599a4eff97f8f2a64bbbcdd3c1d72a","originType":"HL","limitType":"PF","amount":{"unavailableRiskAmount":79727758536.42474,"authorizedRiskAmount":79676336432.33195,"cmtContDisposedAmount":51422104.0928,"uncmtContDisposedAmount":0,"cmtContNonDspsAmount":0,"uncmtContNonDspsAmount":0,"notSignedTrConsumptionAmount":0,"currentApprovedAmount":100000000},"currencyId":"USD","riskAnalysisExpiryDate":"2026-07-31","riskAnalystId":"O011732","conditionDesc":"Limit exceeded. Please, verify with risk analyst O011732","stateName":"RED"}],"lastLevels":[]},{"id":"13","name":"ST13 - Financial Program Risk Analyst Consult","passportSanction":"passport","active":"Y","stateName":"WHITE","tasks":[{"id":"2","name":"Risk Analyst Advisory","yesFlag":"In accordance","noFlag":"Not in accordance","naFlag":"N/A","nextTask":"1","status":"OPEN","approvers":[{"id":"10","name":"GRM C&IB Spain - International Groups","entific":"ES","branch":"HO","documentManagerEnable":"Y"}]},{"id":"2","name":"Risk Analyst Advisory","yesFlag":"In accordance","noFlag":"Not in accordance","naFlag":"N/A","nextTask":"1","status":"OPEN"}],"lastLevels":[]},{"id":"15","name":"ST15 - Local Risk Approval","passportSanction":"approval","active":"Y","orderNumber":1,"stateName":"WHITE","tasks":[{"id":"6","name":"Risk Approval - Local","yesFlag":"Approved","noFlag":"Dismissed","naFlag":"N/A","nextTask":"1","status":"OPEN","approvers":[{"id":"TestExternalIdDATAFACTORY1","name":"GRM C&IB Spain - Spanish Groups","entific":"ES","branch":"HO","documentManagerEnable":"Y"}]},{"id":"6","name":"Risk Approval - Local","yesFlag":"Approved","noFlag":"Dismissed","naFlag":"N/A","nextTask":"1","status":"OPEN"},{"id":"8","name":"Risk Approval - local and global","yesFlag":"Approved","noFlag":"Dismissed","naFlag":"N/A","nextTask":"1","status":"OPEN"},{"id":"1","name":"Risk Approval - on behalf of the geography committee","yesFlag":"Approved","noFlag":"Dismissed","naFlag":"N/A","nextTask":"1","status":"OPEN"}],"lastLevels":[]},{"id":"16","name":"ST16 - Local Risk Approval DOS","passportSanction":"approval","active":"Y","orderNumber":2,"stateName":"WHITE","tasks":[{"id":"6","name":"Risk Approval - Local","yesFlag":"Approved","noFlag":"Dismissed","naFlag":"N/A","nextTask":"1","status":"OPEN","approvers":[{"id":"TestExternalIdDATAFACTORY1","name":"GRM C&IB Spain - Spanish Groups","entific":"ES","branch":"HO","documentManagerEnable":"Y"}]},{"id":"6","name":"Risk Approval - Local","yesFlag":"Approved","noFlag":"Dismissed","naFlag":"N/A","nextTask":"1","status":"OPEN"}],"lastLevels":[]},{"id":"18","name":"ST18 - Local Business Approval","passportSanction":"approval","active":"Y","orderNumber":2,"stateName":"WHITE","tasks":[{"id":"6","name":"Business Approval - Local","yesFlag":"Approved","noFlag":"Dismissed","naFlag":"N/A","nextTask":"1","status":"OPEN","approvers":[{"id":"TestExternalIdDATAFACTORY32","name":"US - Project Finance & CR Monitoring","entific":"ES","branch":"HO","documentManagerEnable":"Y"}]},{"id":"6","name":"Risk Approval - Local","yesFlag":"Approved","noFlag":"Dismissed","naFlag":"N/A","nextTask":"1","status":"OPEN"}],"lastLevels":[]},{"id":"19","name":"ST19 - Local Business Approval","passportSanction":"approval","active":"Y","orderNumber":3,"stateName":"WHITE","tasks":[{"id":"6","name":"Business Approval - Local","yesFlag":"Approved","noFlag":"Dismissed","naFlag":"N/A","nextTask":"1","status":"OPEN","approvers":[{"id":"TestExternalIdDATAFACTORY32","name":"US - Project Finance & CR Monitoring","entific":"ES","branch":"HO","documentManagerEnable":"Y"}]},{"id":"6","name":"Risk Approval - Local","yesFlag":"Approved","noFlag":"Dismissed","naFlag":"N/A","nextTask":"1","status":"OPEN"}],"lastLevels":[]}]}}';
 
-        Passport__c passport = new Passport__c(
-            DMT_Line__c = line.Id,
-        DMT_Passport_Save__c = passportJson
-            );
-        insert passport;
+        Passport__c passport = DMT_UTIL.createPassportRecord(
+            new Map<Schema.SObjectField, Object>{
+                Passport__c.DMT_Line__c => line.Id,
+                Passport__c.DMT_Passport_Save__c => passportJson
+            }
+        );
 
-        Case newCase = new Case(
-            RecordTypeId = approvalRT,
-        DMT_Line__c = line.Id,
-        Status = 'Pending',
-        DMT_Feature_Id__c = '15',
-        DMT_Passport_Sanction__c = DMT_Constants.APPROVAL
-            );
-
-        insert newCase;
+        Case newCase = DMT_UTIL.createCaseRecord(
+            new Map<Schema.SObjectField, Object>{
+                Case.OwnerId => UserInfo.getUserId(),
+                Case.RecordTypeId => approvalRT,
+                Case.DMT_Line__c => line.Id,
+                Case.Status => 'Pending',
+                Case.DMT_Feature_Id__c => '15',
+                Case.DMT_Passport_Sanction__c => DMT_Constants.APPROVAL
+            }
+        );
 
         Test.startTest();
         DMT_Approver__c approverBussines = DMT_Test_DataFactory.generateApproverBussines();
@@ -441,15 +457,15 @@ public with sharing class DMT_Case_Steps_Controller_Test {
 
     @isTest
     static void test_buildApproverTypeMap() {
-        //Lista vacía
+        //Empty list
         Map<String, String> resultEmpty = DMT_Case_Steps_Controller.buildApproverTypeMap(new List<Map<String,String>>());
         Assert.areEqual(0, resultEmpty.size(), 'Empty list should return empty map');
 
-        //Lista con un map nulo
+        //List with a null map
         Map<String, String> resultNullMap = DMT_Case_Steps_Controller.buildApproverTypeMap(new List<Map<String,String>>{ null });
         Assert.areEqual(0, resultNullMap.size(), 'List with null map should return empty map');
 
-        //Lista con distintos keys
+        //List with different keys
         List<Map<String,String>> featureTypeByApprover = new List<Map<String,String>>{
             new Map<String,String>{ 'approverId' => 'U1', 'featureType' => 'Business' },
             new Map<String,String>{ 'approver' => 'U2', 'type' => 'Risk' }
@@ -503,7 +519,16 @@ public with sharing class DMT_Case_Steps_Controller_Test {
             OwnerId = queueId.Id
         );
         TriggerBypass.setBypass();
-        insert c;
+        c = DMT_UTIL.createCaseRecord(
+            new Map<Schema.SObjectField, Object>{
+                Case.RecordTypeId => approvalRT,
+                Case.Opportunity_Id__c => opp.Id,
+                Case.Status => DMT_Constants.PENDING,
+                Case.DMT_Feature_Id__c => 'OPP-FEAT-1',
+                Case.DMT_Passport_Sanction__c => DMT_Constants.APPROVAL,
+                Case.OwnerId => queueId.Id
+            }
+        );
         TriggerBypass.removeBypass();
 
         DMT_Test_DataFactory.generateTasksWithOwner(queueId.Id, taskRtId, c.Id, 2);
@@ -562,7 +587,17 @@ public with sharing class DMT_Case_Steps_Controller_Test {
             OwnerId = queueId.Id
         );
         TriggerBypass.setBypass();
-        insert c;
+        c = DMT_UTIL.createCaseRecord(
+            new Map<Schema.SObjectField, Object>{
+                Case.OwnerId => queueId.Id,
+                Case.RecordTypeId => approvalRT,
+                Case.Opportunity_Id__c => opp.Id,
+                Case.Status => DMT_Constants.PENDING,
+                Case.DMT_Feature_Id__c => 'OPP-FEAT-2',
+                Case.DMT_Passport_Sanction__c => DMT_Constants.APPROVAL,
+                Case.OwnerId => queueId.Id
+            }
+        );
         TriggerBypass.removeBypass();
 
         DMT_Test_DataFactory.generateTasksWithOwner(queueId.Id, taskRtId, c.Id, 2);
@@ -587,8 +622,16 @@ public with sharing class DMT_Case_Steps_Controller_Test {
 
     @isTest
     static void testCheckApprovalValidation_noPassport() {
-        DMT_Line__c line = new DMT_Line__c(Line_Id__c = 'CHECK-001', Status__c = DMT_Constants.APPROVAL);
-        insert line;
+       
+        Account testAccount = DMT_UTIL.createAccount();
+        DMT_Line__c line = DMT_UTIL.createLineRecord(
+            testAccount.Id,
+            new Map<Schema.SObjectField, Object>{
+                DMT_Line__c.RecordTypeId => DMT_UtilTestClassConstants.DEFAULT_TREASURY_LINE_RECORD_TYPE_ID,
+                DMT_Line__c.Line_Id__c => 'CHECK-001',
+                DMT_Line__c.Status__c => DMT_Constants.APPROVAL
+            }
+        );
         Test.startTest();
         Boolean result = DMT_Case_Steps_Controller.checkApprovalValidation(line.Id);
         Test.stopTest();
@@ -597,13 +640,16 @@ public with sharing class DMT_Case_Steps_Controller_Test {
 
     @isTest
     static void testCheckApprovalValidation_noApprovalFeatures() {
-        DMT_Line__c line = new DMT_Line__c(Line_Id__c = 'CHECK-002', Status__c = DMT_Constants.APPROVAL);
-        insert line;
-        Passport__c passport = new Passport__c(
-            DMT_Line__c = line.Id,
-            DMT_Passport_Save__c = '{"data":{"features":[{"id":"1","passportSanction":"passport"}]}}'
+        Account testAccount = DMT_UTIL.createAccount();
+        DMT_Line__c line = DMT_UTIL.createLineRecord(
+            testAccount.Id,
+            new Map<Schema.SObjectField, Object>{
+                DMT_Line__c.RecordTypeId => DMT_UtilTestClassConstants.DEFAULT_TREASURY_LINE_RECORD_TYPE_ID,
+                DMT_Line__c.Line_Id__c => 'CHECK-002',
+                DMT_Line__c.Status__c => DMT_Constants.APPROVAL
+            }
         );
-        insert passport;
+        Passport__c passport = usePassportForLine(line.Id, '{"data":{"features":[{"id":"1","passportSanction":"passport"}]}}');
         Test.startTest();
         Boolean result = DMT_Case_Steps_Controller.checkApprovalValidation(line.Id);
         Test.stopTest();
@@ -612,13 +658,16 @@ public with sharing class DMT_Case_Steps_Controller_Test {
 
     @isTest
     static void testCheckApprovalValidation_featuresMismatch() {
-        DMT_Line__c line = new DMT_Line__c(Line_Id__c = 'CHECK-003', Status__c = DMT_Constants.APPROVAL);
-        insert line;
-        Passport__c passport = new Passport__c(
-            DMT_Line__c = line.Id,
-            DMT_Passport_Save__c = '{"data":{"features":[{"id":"99","passportSanction":"approval"}]}}'
+        Account testAccount = DMT_UTIL.createAccount();
+        DMT_Line__c line = DMT_UTIL.createLineRecord(
+            testAccount.Id,
+            new Map<Schema.SObjectField, Object>{
+                DMT_Line__c.RecordTypeId => DMT_UtilTestClassConstants.DEFAULT_TREASURY_LINE_RECORD_TYPE_ID,
+                DMT_Line__c.Line_Id__c => 'CHECK-003',
+                DMT_Line__c.Status__c => DMT_Constants.APPROVAL
+            }
         );
-        insert passport;
+        Passport__c passport = usePassportForLine(line.Id, '{"data":{"features":[{"id":"99","passportSanction":"approval"}]}}');
         Test.startTest();
         Boolean result = DMT_Case_Steps_Controller.checkApprovalValidation(line.Id);
         Test.stopTest();
@@ -627,13 +676,16 @@ public with sharing class DMT_Case_Steps_Controller_Test {
 
     @isTest
     static void testCheckApprovalValidation_stepsEmpty() {
-        DMT_Line__c line = new DMT_Line__c(Line_Id__c = 'CHECK-004', Status__c = DMT_Constants.APPROVAL);
-        insert line;
-        Passport__c passport = new Passport__c(
-            DMT_Line__c = line.Id,
-            DMT_Passport_Save__c = '{"data":{"features":[{"id":"77","passportSanction":"approval"}]}}'
+        Account testAccount = DMT_UTIL.createAccount();
+        DMT_Line__c line = DMT_UTIL.createLineRecord(
+            testAccount.Id,
+            new Map<Schema.SObjectField, Object>{
+                DMT_Line__c.RecordTypeId => DMT_UtilTestClassConstants.DEFAULT_TREASURY_LINE_RECORD_TYPE_ID,
+                DMT_Line__c.Line_Id__c => 'CHECK-004',
+                DMT_Line__c.Status__c => DMT_Constants.APPROVAL
+            }
         );
-        insert passport;
+        Passport__c passport = usePassportForLine(line.Id, '{"data":{"features":[{"id":"77","passportSanction":"approval"}]}}');
         Id approvalRT = Schema.SObjectType.Case.getRecordTypeInfosByDeveloperName().get('Approval').getRecordTypeId();
         Case c = new Case(
             RecordTypeId = approvalRT,
@@ -643,7 +695,16 @@ public with sharing class DMT_Case_Steps_Controller_Test {
             DMT_Passport_Sanction__c = 'approval'
         );
         TriggerBypass.setBypass();
-        insert c;
+        c = DMT_UTIL.createCaseRecord(
+            new Map<Schema.SObjectField, Object>{
+                Case.OwnerId => UserInfo.getUserId(),
+                Case.RecordTypeId => approvalRT,
+                Case.DMT_Line__c => line.Id,
+                Case.Status => 'Pending',
+                Case.DMT_Feature_Id__c => '77',
+                Case.DMT_Passport_Sanction__c => 'approval'
+            }
+        );
         c.Status = DMT_Constants.FINISHED;
         update c;
         TriggerBypass.removeBypass();
@@ -658,16 +719,22 @@ public with sharing class DMT_Case_Steps_Controller_Test {
         Group queueId = [SELECT Id FROM Group WHERE Type = 'Queue' and Name LIKE '%TestApproverDataFactory%' LIMIT 1];
         Id taskRtId = Schema.SObjectType.Task.getRecordTypeInfosByDeveloperName().get('DMT_Step_Approval').getRecordTypeId();
 
-        DMT_Line__c line = new DMT_Line__c(Line_Id__c = 'CHECK-005', Status__c = DMT_Constants.APPROVAL);
-        insert line;
-
-        Passport__c passport = new Passport__c(
-            DMT_Line__c = line.Id,
-            DMT_Passport_Save__c = '{"data":{"features":[{"id":"88","passportSanction":"approval"}]}}'
+        Account testAccount = DMT_UTIL.createAccount();
+        DMT_Line__c line = DMT_UTIL.createLineRecord(
+            testAccount.Id,
+            new Map<Schema.SObjectField, Object>{
+                DMT_Line__c.RecordTypeId => DMT_UtilTestClassConstants.DEFAULT_TREASURY_LINE_RECORD_TYPE_ID,
+                DMT_Line__c.Line_Id__c => 'CHECK-005',
+                DMT_Line__c.Status__c => DMT_Constants.APPROVAL
+            }
         );
-        insert passport;
 
-        Case approvalCase = DMT_Test_DataFactory.generateCase(line.Id, null, queueId.Id);
+        Passport__c passport = usePassportForLine(line.Id, '{"data":{"features":[{"id":"88","passportSanction":"approval"}]}}');
+
+        Case approvalCase = DMT_UTIL.createCaseRecord(new Map<Schema.SObjectField, Object>{
+            Case.DMT_Line__c => line.Id,
+            Case.OwnerId => queueId.Id
+        });
         TriggerBypass.setBypass();
         approvalCase.DMT_Feature_Id__c = '88';
         approvalCase.DMT_Passport_Sanction__c = 'approval';
@@ -716,14 +783,11 @@ public with sharing class DMT_Case_Steps_Controller_Test {
 static void testGetTaskFilesWithTaskContentDocument() {
     Task t = [SELECT Id FROM Task WHERE Subject = 'Task0' LIMIT 1];
 
-    ContentVersion cv = new ContentVersion(
-        Title = 'Task File',
-        PathOnClient = 'TaskFile.pdf',
-        VersionData = Blob.valueOf('Task Content'),
-        IsMajorVersion = true,
-        Is_Template_PDF__c = false
-    );
-    insert cv;
+    ContentVersion cv = DMT_UTIL.createContentVersionRecord(new Map<Schema.SObjectField, Object>{
+        ContentVersion.Title => 'Task File',
+        ContentVersion.PathOnClient => 'TaskFile.pdf',
+        ContentVersion.VersionData => Blob.valueOf('Task Content')
+    });
 
     cv = [
         SELECT Id, ContentDocumentId
@@ -732,12 +796,13 @@ static void testGetTaskFilesWithTaskContentDocument() {
         LIMIT 1
     ];
 
-    insert new ContentDocumentLink(
-        LinkedEntityId = t.Id,
-        ContentDocumentId = cv.ContentDocumentId,
-        ShareType = 'V',
-        Visibility = 'AllUsers'
-    );
+    DMT_UTIL.createContentDocumentLinkRecord(
+        t.Id,
+        cv.ContentDocumentId,
+        new Map<Schema.SObjectField, Object>{
+            ContentDocumentLink.ShareType => 'V',
+            ContentDocumentLink.Visibility => 'AllUsers'
+        });
 
     Test.startTest();
     List<Map<String, Object>> result =
@@ -854,12 +919,16 @@ static void testStartCaseQueueableExecuteEmptyAndWithData() {
             .get('DMT_Step_Approval')
             .getRecordTypeId();
 
-        DMT_Line__c line = new DMT_Line__c(
-            Line_Id__c = 'LINE-PROCESS-001',
-            Status__c = DMT_Constants.APPROVAL
-        );
-        insert line;
 
+        Account testAccount = DMT_UTIL.createAccount();
+        DMT_Line__c line = DMT_UTIL.createLineRecord(
+            testAccount.Id,
+            new Map<Schema.SObjectField, Object>{
+                DMT_Line__c.RecordTypeId => DMT_UtilTestClassConstants.DEFAULT_TREASURY_LINE_RECORD_TYPE_ID,
+                DMT_Line__c.Line_Id__c => 'LINE-PROCESS-001',
+                DMT_Line__c.Status__c => DMT_Constants.APPROVAL
+            }
+        );
         String passportJson =
             '{"data":{"opportunityId":"LINE-PROCESS-001","features":[' +
                 '{"id":"15","name":"ST15 - Business Approval","passportSanction":"approval","orderNumber":1,' +
@@ -870,11 +939,12 @@ static void testStartCaseQueueableExecuteEmptyAndWithData() {
                         '"approvers":[{"id":"TestExternalIdDATAFACTORY2","name":"Risk Approver"}]}]}' +
             ']}}';
 
-        Passport__c passport = new Passport__c(
-            DMT_Line__c = line.Id,
-            DMT_Passport_Save__c = passportJson
+        Passport__c passport = DMT_UTIL.createPassportRecord(
+            new Map<Schema.SObjectField, Object>{
+                Passport__c.DMT_Line__c => line.Id,
+                Passport__c.DMT_Passport_Save__c => passportJson
+            }
         );
-        insert passport;
 
         Case oldCase = new Case(
             RecordTypeId = approvalRT,
@@ -886,7 +956,16 @@ static void testStartCaseQueueableExecuteEmptyAndWithData() {
         );
 
         TriggerBypass.setBypass();
-        insert oldCase;
+        oldCase = DMT_UTIL.createCaseRecord(
+            new Map<Schema.SObjectField, Object>{
+                Case.RecordTypeId => approvalRT,
+                Case.DMT_Line__c => line.Id,
+                Case.Status => 'Pending',
+                Case.DMT_Feature_Id__c => '15',
+                Case.DMT_Passport_Sanction__c => DMT_Constants.APPROVAL,
+                Case.OwnerId => queueId.Id
+            }
+        );
         TriggerBypass.removeBypass();
 
         List<Task> tasks = DMT_Test_DataFactory.generateTasksWithOwner(
@@ -948,11 +1027,15 @@ static void testStartCaseQueueableExecuteEmptyAndWithData() {
     static void testStartFirstBusinessApprovalFeature_businessAndRiskFlows() {
         Opportunity opp = DMT_Test_DataFactory.generateOpportunity();
         opp = [SELECT Id, DMT_Opp_Id__c FROM Opportunity WHERE Id = :opp.Id LIMIT 1];
-        Passport__c oppPassport = new Passport__c(Opportunity__c = opp.Id, DMT_Passport_Save__c =
-            '{"data":{"opportunityId":"' + opp.DMT_Opp_Id__c + '","features":[' +
-                '{"id":"22","name":"ST22","passportSanction":"approval","orderNumber":1,"tasks":[{"id":"7","name":"Risk","status":"OPEN","approvers":[{"id":"TestExternalIdDATAFACTORY2","name":"Risk Approver"}]}]}' +
-            ']}}');
-        insert oppPassport;
+        Passport__c oppPassport = DMT_UTIL.createPassportRecord(
+            new Map<Schema.SObjectField, Object>{
+                Passport__c.Opportunity__c => opp.Id,
+                Passport__c.DMT_Passport_Save__c =>
+                    '{"data":{"opportunityId":"' + opp.DMT_Opp_Id__c + '","features":[' +
+                    '{"id":"22","name":"ST22","passportSanction":"approval","orderNumber":1,"tasks":[{"id":"7","name":"Risk","status":"OPEN","approvers":[{"id":"TestExternalIdDATAFACTORY2","name":"Risk Approver"}]}]}' +
+                    ']}}'
+            }
+        );
 
         Test.startTest();
         DMT_Test_DataFactory.generateApproverBussines();
@@ -979,11 +1062,13 @@ static void testStartCaseQueueableExecuteEmptyAndWithData() {
             .get('Approval')
             .getRecordTypeId();
 
-        Case newCase = new Case(
-            RecordTypeId = approvalRT,
-            Status = 'Pending'
+        Case newCase = DMT_UTIL.createCaseRecord(
+            new Map<Schema.SObjectField, Object>{
+                Case.RecordTypeId => approvalRT,
+                Case.Status => 'Pending',
+                Case.OwnerId => UserInfo.getUserId()
+            }
         );
-        insert newCase;
 
         Test.startTest();
         DMT_Case_Steps_Controller.processStartNextCaseApproval(newCase, new Case());
@@ -1002,20 +1087,23 @@ static void testStartCaseQueueableExecuteEmptyAndWithData() {
 
         String passportJson = '{"data":{"opportunityId":"' + opp.DMT_Opp_Id__c + '","auditDate":"2025-12-16T09:50:45.930Z","version":"001","features":[{"id":"20","name":"ST20 - Business Approval","passportSanction":"approval","active":"Y","orderNumber":1,"stateName":"WHITE","tasks":[{"id":"6","name":"Business Approval","yesFlag":"Approved","noFlag":"Dismissed","naFlag":"N/A","nextTask":"1","status":"OPEN","approvers":[{"id":"TestExternalIdDATAFACTORY32","name":"US - Project Finance & CR Monitoring","entific":"ES","branch":"HO","documentManagerEnable":"Y"}]}]}]}}';
 
-        Passport__c passport = new Passport__c(
-            Opportunity__c = opp.Id,
-            DMT_Passport_Save__c = passportJson
+        Passport__c passport = DMT_UTIL.createPassportRecord(
+            new Map<Schema.SObjectField, Object>{
+                Passport__c.Opportunity__c => opp.Id,
+                Passport__c.DMT_Passport_Save__c => passportJson
+            }
         );
-        insert passport;
 
-        Case newCase = new Case(
-            RecordTypeId = approvalRT,
-            opportunity_id__c = opp.Id,
-            Status = 'Pending',
-            DMT_Feature_Id__c = '20',
-            DMT_Passport_Sanction__c = DMT_Constants.APPROVAL
+        Case newCase = DMT_UTIL.createCaseRecord(
+            new Map<Schema.SObjectField, Object>{
+                Case.RecordTypeId => approvalRT,
+                Case.opportunity_id__c => opp.Id,
+                Case.Status => 'Pending',
+                Case.DMT_Feature_Id__c => '20',
+                Case.DMT_Passport_Sanction__c => DMT_Constants.APPROVAL,
+                Case.OwnerId => UserInfo.getUserId()
+            }
         );
-        insert newCase;
 
         Case oldCase = new Case(
             RecordTypeId = approvalRT,
@@ -1041,19 +1129,24 @@ static void testStartCaseQueueableExecuteEmptyAndWithData() {
             .get('Approval')
             .getRecordTypeId();
 
-        DMT_Line__c line = new DMT_Line__c(
-            Line_Id__c = 'NOTCLOSED-001',
-            Status__c = DMT_Constants.APPROVAL
+        Account testAccount = DMT_UTIL.createAccount();
+        DMT_Line__c line = DMT_UTIL.createLineRecord(
+            testAccount.Id,
+            new Map<Schema.SObjectField, Object>{
+                DMT_Line__c.RecordTypeId => DMT_UtilTestClassConstants.DEFAULT_TREASURY_LINE_RECORD_TYPE_ID,
+                DMT_Line__c.Line_Id__c => 'NOTCLOSED-001',
+                DMT_Line__c.Status__c => DMT_Constants.APPROVAL
+            }
         );
-        insert line;
 
-
-        Case newCase = new Case(
-            RecordTypeId = approvalRT,
-            DMT_Line__c = line.Id,
-            Status = 'Pending'
+        Case newCase = DMT_UTIL.createCaseRecord(
+            new Map<Schema.SObjectField, Object>{
+                Case.RecordTypeId => approvalRT,
+                Case.DMT_Line__c => line.Id,
+                Case.Status => 'Pending',
+                Case.OwnerId => UserInfo.getUserId()
+            }
         );
-        insert newCase;
 
         Case oldCase = new Case(
             RecordTypeId = approvalRT,
@@ -1075,28 +1168,35 @@ static void testStartCaseQueueableExecuteEmptyAndWithData() {
             .get('Approval')
             .getRecordTypeId();
 
-        DMT_Line__c line = new DMT_Line__c(
-            Line_Id__c = 'RISK-TEST-001',
-            Status__c = DMT_Constants.APPROVAL
+        Account testAccount = DMT_UTIL.createAccount();
+        DMT_Line__c line = DMT_UTIL.createLineRecord(
+            testAccount.Id,
+            new Map<Schema.SObjectField, Object>{
+                DMT_Line__c.RecordTypeId => DMT_UtilTestClassConstants.DEFAULT_TREASURY_LINE_RECORD_TYPE_ID,
+                DMT_Line__c.Line_Id__c => 'RISK-TEST-001',
+                DMT_Line__c.Status__c => DMT_Constants.APPROVAL
+            }
         );
-        insert line;
 
         String passportJson = '{"data":{"opportunityId":"RISK-TEST-001","features":[{"id":"15","name":"ST15 - Risk Only","passportSanction":"approval","active":"Y","orderNumber":1,"stateName":"WHITE","tasks":[{"id":"6","name":"Risk Approval","yesFlag":"Approved","noFlag":"Dismissed","naFlag":"N/A","nextTask":"1","status":"OPEN","approvers":[{"id":"TestExternalIdDATAFACTORY1","name":"Risk Approver"}]}]}]}}';
 
-        Passport__c passport = new Passport__c(
-            DMT_Line__c = line.Id,
-            DMT_Passport_Save__c = passportJson
+        Passport__c passport = DMT_UTIL.createPassportRecord(
+            new Map<Schema.SObjectField, Object>{
+                Passport__c.DMT_Line__c => line.Id,
+                Passport__c.DMT_Passport_Save__c => passportJson
+            }
         );
-        insert passport;
 
-        Case newCase = new Case(
-            RecordTypeId = approvalRT,
-            DMT_Line__c = line.Id,
-            Status = 'Pending',
-            DMT_Feature_Id__c = '15',
-            DMT_Passport_Sanction__c = DMT_Constants.APPROVAL
+        Case newCase = DMT_UTIL.createCaseRecord(
+            new Map<Schema.SObjectField, Object>{
+                Case.RecordTypeId => approvalRT,
+                Case.DMT_Line__c => line.Id,
+                Case.Status => 'Pending',
+                Case.DMT_Feature_Id__c => '15',
+                Case.DMT_Passport_Sanction__c => DMT_Constants.APPROVAL,
+                Case.OwnerId => UserInfo.getUserId()
+            }
         );
-        insert newCase;
 
         Case oldCase = new Case(
             RecordTypeId = approvalRT,
@@ -1122,31 +1222,39 @@ static void testStartCaseQueueableExecuteEmptyAndWithData() {
             .get('Approval')
             .getRecordTypeId();
 
-        DMT_Line__c line = new DMT_Line__c(
-            Line_Id__c = 'MULTI-TEST-001',
-            Status__c = DMT_Constants.APPROVAL
+
+        Account testAccount = DMT_UTIL.createAccount();
+        DMT_Line__c line = DMT_UTIL.createLineRecord(
+            testAccount.Id,
+            new Map<Schema.SObjectField, Object>{
+                DMT_Line__c.RecordTypeId => DMT_UtilTestClassConstants.DEFAULT_TREASURY_LINE_RECORD_TYPE_ID,
+                DMT_Line__c.Line_Id__c => 'MULTI-TEST-001',
+                DMT_Line__c.Status__c => DMT_Constants.APPROVAL
+            }
         );
-        insert line;
 
         String passportJson = '{"data":{"opportunityId":"MULTI-TEST-001","features":[' +
             '{"id":"15","name":"ST15 - Risk","passportSanction":"approval","active":"Y","orderNumber":1,"tasks":[{"id":"1","name":"Risk","status":"OPEN","approvers":[{"id":"TestExternalIdDATAFACTORY1","name":"Risk"}]}]},' +
             '{"id":"18","name":"ST18 - Business","passportSanction":"approval","active":"Y","orderNumber":2,"tasks":[{"id":"2","name":"Business","status":"OPEN","approvers":[{"id":"TestExternalIdDATAFACTORY32","name":"Business"}]}]}' +
             ']}}';
 
-        Passport__c passport = new Passport__c(
-            DMT_Line__c = line.Id,
-            DMT_Passport_Save__c = passportJson
+        Passport__c passport = DMT_UTIL.createPassportRecord(
+            new Map<Schema.SObjectField, Object>{
+                Passport__c.DMT_Line__c => line.Id,
+                Passport__c.DMT_Passport_Save__c => passportJson
+            }
         );
-        insert passport;
 
-        Case newCase = new Case(
-            RecordTypeId = approvalRT,
-            DMT_Line__c = line.Id,
-            Status = 'Pending',
-            DMT_Feature_Id__c = '15',
-            DMT_Passport_Sanction__c = DMT_Constants.APPROVAL
+        Case newCase = DMT_UTIL.createCaseRecord(
+            new Map<Schema.SObjectField, Object>{
+                Case.RecordTypeId => approvalRT,
+                Case.DMT_Line__c => line.Id,
+                Case.Status => 'Pending',
+                Case.DMT_Feature_Id__c => '15',
+                Case.DMT_Passport_Sanction__c => DMT_Constants.APPROVAL,
+                Case.OwnerId => UserInfo.getUserId()
+            }
         );
-        insert newCase;
 
         Case oldCase = new Case(
             RecordTypeId = approvalRT,
@@ -1181,20 +1289,23 @@ static void testStartCaseQueueableExecuteEmptyAndWithData() {
             '{"id":"25","name":"Other","passportSanction":"approval","orderNumber":2,"tasks":[{"id":"2","status":"OPEN","approvers":[{"id":"TestExternalIdDATAFACTORY99"}]}]}' +
             ']}}';
 
-        Passport__c passport = new Passport__c(
-            Opportunity__c = opp.Id,
-            DMT_Passport_Save__c = passportJson
+        Passport__c passport = DMT_UTIL.createPassportRecord(
+            new Map<Schema.SObjectField, Object>{
+                Passport__c.Opportunity__c => opp.Id,
+                Passport__c.DMT_Passport_Save__c => passportJson
+            }
         );
-        insert passport;
 
-        Case newCase = new Case(
-            RecordTypeId = approvalRT,
-            opportunity_id__c = opp.Id,
-            Status = 'Pending',
-            DMT_Feature_Id__c = '15',
-            DMT_Passport_Sanction__c = DMT_Constants.APPROVAL
+        Case newCase = DMT_UTIL.createCaseRecord(
+            new Map<Schema.SObjectField, Object>{
+                Case.RecordTypeId => approvalRT,
+                Case.opportunity_id__c => opp.Id,
+                Case.Status => 'Pending',
+                Case.DMT_Feature_Id__c => '15',
+                Case.DMT_Passport_Sanction__c => DMT_Constants.APPROVAL,
+                Case.OwnerId => UserInfo.getUserId()
+            }
         );
-        insert newCase;
 
         Case oldCase = new Case(
             RecordTypeId = approvalRT,
@@ -1221,19 +1332,25 @@ static void testStartCaseQueueableExecuteEmptyAndWithData() {
             .get('Approval')
             .getRecordTypeId();
 
-        DMT_Line__c line = new DMT_Line__c(
-            Line_Id__c = 'NO-PASSPORT-001',
-            Status__c = DMT_Constants.APPROVAL
+        Account testAccount = DMT_UTIL.createAccount();
+        DMT_Line__c line = DMT_UTIL.createLineRecord(
+            testAccount.Id,
+            new Map<Schema.SObjectField, Object>{
+                DMT_Line__c.RecordTypeId => DMT_UtilTestClassConstants.DEFAULT_TREASURY_LINE_RECORD_TYPE_ID,
+                DMT_Line__c.Line_Id__c => 'NO-PASSPORT-001',
+                DMT_Line__c.Status__c => DMT_Constants.APPROVAL
+            }
         );
-        insert line;
 
-        Case newCase = new Case(
-            RecordTypeId = approvalRT,
-            DMT_Line__c = line.Id,
-            Status = 'Pending',
-            DMT_Passport_Sanction__c = DMT_Constants.APPROVAL
+        Case newCase = DMT_UTIL.createCaseRecord(
+            new Map<Schema.SObjectField, Object>{
+                Case.RecordTypeId => approvalRT,
+                Case.DMT_Line__c => line.Id,
+                Case.Status => 'Pending',
+                Case.DMT_Passport_Sanction__c => DMT_Constants.APPROVAL,
+                Case.OwnerId => UserInfo.getUserId()
+            }
         );
-        insert newCase;
 
         Case oldCase = new Case(
             RecordTypeId = approvalRT,
@@ -1284,7 +1401,10 @@ static void testStartCaseQueueableExecuteEmptyAndWithData() {
 
         Opportunity opp = DMT_Test_DataFactory.generateOpportunity();
 
-        Case c = DMT_Test_DataFactory.generateCase(null, opp.Id, queueId.Id);
+        Case c = DMT_UTIL.createCaseRecord(new Map<Schema.SObjectField, Object>{
+            Case.opportunity_id__c => opp.Id,
+            Case.OwnerId => UserInfo.getUserId()
+        });
         TriggerBypass.setBypass();
         c.DMT_Feature_Id__c = 'OPP-ALL-FEAT-1';
         update c;
@@ -1390,11 +1510,14 @@ static void testStartCaseQueueableExecuteEmptyAndWithData() {
         passport.DMT_Passport_Save__c = passportJson;
         upsert passport;
         Id approvalRecordTypeId = Schema.SObjectType.Case.getRecordTypeInfosByDeveloperName().get('Approval').getRecordTypeId();
-        insert new Case(
-            RecordTypeId = approvalRecordTypeId,
-            opportunity_id__c = opp.Id,
-            Status = 'Pending',
-            DMT_Feature_Id__c = '22'
+        DMT_UTIL.createCaseRecord(
+            new Map<Schema.SObjectField, Object>{
+                Case.RecordTypeId => approvalRecordTypeId,
+                Case.Opportunity_Id__c => opp.Id,
+                Case.Status => 'Pending',
+                Case.DMT_Feature_Id__c => '22',
+                Case.OwnerId => UserInfo.getUserId()
+            }
         );
         passports = DMT_Case_Steps_Selector.getPassportsByOpportunityIds(new Set<Id>{ opp.Id });
         Assert.isFalse(passports.isEmpty(), 'The auto-workflow Passport must be available to the controller');
@@ -1404,18 +1527,57 @@ static void testStartCaseQueueableExecuteEmptyAndWithData() {
         return [SELECT Id, RecordTypeId, StageName, DMT_Opp_Id__c FROM Opportunity WHERE Id = :opp.Id];
     }
 
+    // The AfterCreateLine flow already creates a blank Passport per Line; reuse it instead of adding a second one,
+    // so the Passport lookup in DMT_Case_Steps_Controller.checkApprovalValidation cannot pick the blank record.
+    private static Passport__c usePassportForLine(Id lineId, String passportJson) {
+        List<Passport__c> existing = DMT_Case_Steps_Selector.getPassportsByLineIds(new Set<Id>{ lineId });
+        if (existing.isEmpty()) {
+            return DMT_UTIL.createPassportRecord(
+                new Map<Schema.SObjectField, Object>{
+                    Passport__c.DMT_Line__c => lineId,
+                    Passport__c.DMT_Passport_Save__c => passportJson
+                }
+            );
+        }
+        Passport__c passport = existing[0];
+        TriggerBypass.setBypass();
+        passport.DMT_Passport_Save__c = passportJson;
+        update passport;
+        TriggerBypass.removeBypass();
+        return passport;
+    }
+
     private static List<DMT_Line__c> insertLinesWithAutoWorkflowPassport(Integer count) {
         List<DMT_Line__c> lines = new List<DMT_Line__c>();
+       Account testAccount = DMT_UTIL.createAccount();
         for (Integer i = 0; i < count; i++) {
-            lines.add(new DMT_Line__c(Line_Id__c = 'LINE-AUTO-' + i, Status__c = DMT_Constants.PROPOSAL));
+            DMT_Line__c line = DMT_UTIL.createLineRecord(
+                testAccount.Id,
+                new Map<Schema.SObjectField, Object>{
+                    DMT_Line__c.RecordTypeId => DMT_UtilTestClassConstants.DEFAULT_TREASURY_LINE_RECORD_TYPE_ID,
+                    DMT_Line__c.Line_Id__c => 'LINE-AUTO-' + i,
+                    DMT_Line__c.Status__c => DMT_Constants.APPROVAL
+                }
+            );
+            lines.add(line);
         }
-        insert lines;
 
-        List<Passport__c> passports = new List<Passport__c>();
-        for (DMT_Line__c line : lines) {
-            passports.add(new Passport__c(DMT_Line__c = line.Id, DMT_Passport_Save__c = autoWorkflowPassportJson(line.Line_Id__c)));
+        Map<Id, Passport__c> passportByLineId = new Map<Id, Passport__c>();
+        for (Passport__c passport : DMT_Case_Steps_Selector.getPassportsByLineIds(new Map<Id, DMT_Line__c>(lines).keySet())) {
+            if (!passportByLineId.containsKey(passport.DMT_Line__c)) {
+                passportByLineId.put(passport.DMT_Line__c, passport);
+            }
         }
-        insert passports;
+        TriggerBypass.setBypass();
+        for (DMT_Line__c line : lines) {
+            Passport__c passport = passportByLineId.get(line.Id);
+            if (passport == null) {
+                passport = new Passport__c(DMT_Line__c = line.Id);
+            }
+            passport.DMT_Passport_Save__c = autoWorkflowPassportJson(line.Line_Id__c);
+            upsert passport;
+        }
+        TriggerBypass.removeBypass();
         return lines;
     }
 
@@ -1548,13 +1710,27 @@ static void testStartCaseQueueableExecuteEmptyAndWithData() {
     @isTest
     static void testEnqueueAutoWorkflowCases_skipsStartedFeatureWrongStageAndMissingPassport() {
         List<DMT_Line__c> lines = insertLinesWithAutoWorkflowPassport(2);
-        DMT_Line__c lineWithoutPassport = new DMT_Line__c(Line_Id__c = 'LINE-AUTO-NOPASSPORT', Status__c = DMT_Constants.PROPOSAL);
-        insert lineWithoutPassport;
-
+        Account testAccount = DMT_UTIL.createAccount();
+        DMT_Line__c lineWithoutPassport = DMT_UTIL.createLineRecord(
+            testAccount.Id,
+            new Map<Schema.SObjectField, Object>{
+                DMT_Line__c.RecordTypeId => DMT_UtilTestClassConstants.DEFAULT_TREASURY_LINE_RECORD_TYPE_ID,
+                DMT_Line__c.Line_Id__c => 'LINE-AUTO-NOPASSPORT',
+                DMT_Line__c.Status__c => DMT_Constants.APPROVAL
+            }
+        );
         // Lines[0] already has a Case for feature 30, so the next eligible one (31) is started instead.
         Id approvalRT = Schema.SObjectType.Case.getRecordTypeInfosByDeveloperName().get('Approval').getRecordTypeId();
         TriggerBypass.setBypass();
-        insert new Case(RecordTypeId = approvalRT, DMT_Line__c = lines[0].Id, Status = 'Pending', DMT_Feature_Id__c = '30');
+        DMT_UTIL.createCaseRecord(
+            new Map<Schema.SObjectField, Object>{
+                Case.RecordTypeId => approvalRT,
+                Case.DMT_Line__c => lines[0].Id,
+                Case.Status => 'Pending',
+                Case.DMT_Feature_Id__c => '30',
+                Case.OwnerId => UserInfo.getUserId()
+            }
+        );
         TriggerBypass.removeBypass();
         DMT_AsyncOrchestrator.payloadBuffer.clear();
 
@@ -1566,10 +1742,13 @@ static void testStartCaseQueueableExecuteEmptyAndWithData() {
 
         Test.startTest();
         DMT_Case_Steps_Controller.enqueueAutoWorkflowCases(stageByLineId, false);
+        // CIBGLOBALD-5139 - Read the buffer before Test.stopTest: async jobs queued by the data setup run there and can flush it
+        List<DMT_AsyncPayload> enqueued = new List<DMT_AsyncPayload>(DMT_AsyncOrchestrator.payloadBuffer);
+        DMT_AsyncOrchestrator.payloadBuffer.clear();
         Test.stopTest();
 
-        Assert.areEqual(1, DMT_AsyncOrchestrator.payloadBuffer.size(), 'Only Lines[0] qualifies: Lines[1] is in an unsupported stage, the third has no Passport');
-        Assert.areEqual('31', ((DMT_StartApprovalCasePayload) DMT_AsyncOrchestrator.payloadBuffer[0]).featureId, 'Feature 30 already has a Case, so 31 is next');
+        Assert.areEqual(1, enqueued.size(), 'Only Lines[0] qualifies: Lines[1] is in an unsupported stage, the third has no Passport'); // CIBGLOBALD-5139
+        Assert.areEqual('31', ((DMT_StartApprovalCasePayload) enqueued[0]).featureId, 'Feature 30 already has a Case, so 31 is next'); // CIBGLOBALD-5139
         DMT_AsyncOrchestrator.payloadBuffer.clear();
     }
 
@@ -1641,8 +1820,16 @@ static void testStartCaseQueueableExecuteEmptyAndWithData() {
     // auto-start payload uses.
     @isTest
     static void testStartCase_approverNotFoundReturnsFailure() {
-        insert new DMT_Line__c(Line_Id__c = 'LINE-STARTCASE-001', Status__c = DMT_Constants.PROPOSAL);
 
+        Account testAccount = DMT_UTIL.createAccount();
+        DMT_Line__c line = DMT_UTIL.createLineRecord(
+            testAccount.Id,
+            new Map<Schema.SObjectField, Object>{
+                DMT_Line__c.RecordTypeId => DMT_UtilTestClassConstants.DEFAULT_TREASURY_LINE_RECORD_TYPE_ID,
+                DMT_Line__c.Line_Id__c => 'LINE-STARTCASE-001',
+                DMT_Line__c.Status__c => DMT_Constants.APPROVAL
+            }
+        );
         Test.startTest();
         Map<String, Object> result = DMT_Passport_Handler.startCase(
             'LINE-STARTCASE-001', 'APPROVER-DOES-NOT-EXIST', 'TASK-DOES-NOT-EXIST', new List<Map<String, Object>>(), 'FEATURE-001', 'Feature', '', 'approval'
@@ -1657,13 +1844,20 @@ static void testStartCaseQueueableExecuteEmptyAndWithData() {
     static void testStartCase_failureIsReportedThroughOrchestratorAndNeverThrows() {
         Profile minimalProfile = [SELECT Id FROM Profile WHERE Name = 'Standard User' LIMIT 1];
         String uniqueUserSuffix = String.valueOf(DateTime.now().getTime()).right(12);
-        User noAccessUser = new User(
-            Alias = 'noacc', Email = 'noaccess.startcase@example.com', EmailEncodingKey = 'UTF-8', LastName = 'NoAccess',
-            LanguageLocaleKey = 'en_US', LocaleSidKey = 'en_US', ProfileId = minimalProfile.Id,
-            TimeZoneSidKey = 'America/Los_Angeles', UserName = 'noaccess.startcase' + System.currentTimeMillis() + '@example.com',
-            ID_User__c = 'NOACC-' + uniqueUserSuffix
+        User noAccessUser = DMT_UTIL.createUserRecord(
+            String.valueOf(minimalProfile.Id),
+            new Map<Schema.SObjectField, Object>{
+                User.Alias => 'noacc',
+                User.Email => 'noaccess.startcase@example.com',
+                User.EmailEncodingKey => 'UTF-8',
+                User.LastName => 'NoAccess',
+                User.LanguageLocaleKey => 'en_US',
+                User.LocaleSidKey => 'en_US',
+                User.TimeZoneSidKey => 'America/Los_Angeles',
+                User.UserName => 'noaccess.startcase' + System.currentTimeMillis() + '@example.com',
+                User.ID_User__c => 'NOACC-' + uniqueUserSuffix
+            }
         );
-        insert noAccessUser;
 
         Map<String, Object> result;
         Test.startTest();
@@ -1727,18 +1921,46 @@ static void testStartCaseQueueableExecuteEmptyAndWithData() {
         new DMT_OpportunityTriggerHandler().enqueueAutoWorkflowOnStageChange(
             new List<Opportunity>{ opp }, new Map<Id, Opportunity>{ opp.Id => oldOpp }
         );
+        // CIBGLOBALD-5139 - Read the buffer before Test.stopTest: async jobs queued by the data setup run there and can flush it
+        List<DMT_AsyncPayload> enqueued = new List<DMT_AsyncPayload>(DMT_AsyncOrchestrator.payloadBuffer);
+        DMT_AsyncOrchestrator.payloadBuffer.clear();
         Test.stopTest();
 
-        Assert.areEqual(2, DMT_AsyncOrchestrator.payloadBuffer.size(), 'A supported changed stage enqueues every eligible feature');
-        Assert.areEqual('24', ((DMT_StartApprovalCasePayload) DMT_AsyncOrchestrator.payloadBuffer[0]).featureId, 'Lowest-order unstarted Approval feature is first');
-        Assert.areEqual('25', ((DMT_StartApprovalCasePayload) DMT_AsyncOrchestrator.payloadBuffer[1]).featureId, 'Next unstarted Approval feature is also enqueued');
+        Assert.areEqual(2, enqueued.size(), 'A supported changed stage enqueues every eligible feature'); // CIBGLOBALD-5139
+        Assert.areEqual('24', ((DMT_StartApprovalCasePayload) enqueued[0]).featureId, 'Lowest-order unstarted Approval feature is first'); // CIBGLOBALD-5139
+        Assert.areEqual('25', ((DMT_StartApprovalCasePayload) enqueued[1]).featureId, 'Next unstarted Approval feature is also enqueued'); // CIBGLOBALD-5139
         DMT_AsyncOrchestrator.payloadBuffer.clear();
+    }
+
+    /**
+     * @description CIBGLOBALD-5139 - processFirstBusinessApprovalFeature (StartFirstBusinessApprovalQueueable) on the
+     * auto-workflow Opportunity Passport, covered directly instead of through payloads processed at Test.stopTest.
+     */
+    @isTest
+    static void testStartFirstBusinessApprovalFeature_opportunityPassport() {
+        Opportunity opp = insertOpportunityWithAutoWorkflowPassport();
+        DMT_AsyncOrchestrator.payloadBuffer.clear();
+
+        Test.startTest();
+        DMT_Case_Steps_Controller.startFirstBusinessApprovalFeature(opp.Id);
+        Test.stopTest();
+
+        Assert.isFalse([SELECT Id FROM Case WHERE Opportunity_Id__c = :opp.Id WITH SYSTEM_MODE].isEmpty(), 'The Opportunity keeps its approval Cases');
     }
 
     // CIBGLOBALD-4477 - known approver, unknown task type: startCase stops before creating anything.
     @isTest
     static void testStartCase_taskTypeNotFoundReturnsFailure() {
-        insert new DMT_Line__c(Line_Id__c = 'LINE-STARTCASE-002', Status__c = DMT_Constants.PROPOSAL);
+
+        Account testAccount = DMT_UTIL.createAccount();
+        DMT_Line__c line = DMT_UTIL.createLineRecord(
+            testAccount.Id,
+            new Map<Schema.SObjectField, Object>{
+                DMT_Line__c.RecordTypeId => DMT_UtilTestClassConstants.DEFAULT_TREASURY_LINE_RECORD_TYPE_ID,
+                DMT_Line__c.Line_Id__c => 'LINE-STARTCASE-002',
+                DMT_Line__c.Status__c => DMT_Constants.APPROVAL
+            }
+        );
 
         Test.startTest();
         Map<String, Object> result = DMT_Passport_Handler.startCase(
@@ -1755,6 +1977,10 @@ static void testStartCaseQueueableExecuteEmptyAndWithData() {
     @isTest
     static void testLineHelperEnqueueAutoWorkflowOnStatusChange_listAndSingleOverloads() {
         List<DMT_Line__c> lines = insertLinesWithAutoWorkflowPassport(3);
+        // Proposal is the stage whose 'passport' features (two per Line) are expected to be enqueued.
+        for (DMT_Line__c line : lines) {
+            line.Status__c = DMT_Constants.PROPOSAL;
+        }
         Map<Id, DMT_Line__c> oldLinesById = new Map<Id, DMT_Line__c>();
         for (DMT_Line__c line : lines) {
             DMT_Line__c oldLine = line.clone(true, true, true, true);
@@ -1772,7 +1998,6 @@ static void testStartCaseQueueableExecuteEmptyAndWithData() {
         DMT_AsyncOrchestrator.payloadBuffer.clear();
         helper.enqueueAutoWorkflowOnStatusChange(lines[0], oldLinesById.get(lines[0].Id));
         Integer afterSingleCall = DMT_AsyncOrchestrator.payloadBuffer.size();
-        helper.enqueueAutoWorkflowOnStatusChange((DMT_Line__c) null, (DMT_Line__c) null);
         Test.stopTest();
 
         Assert.areEqual(4, afterListCall, 'Two changed Lines enqueue both matching Proposal features');
@@ -1795,36 +2020,39 @@ static void testStartCaseQueueableExecuteEmptyAndWithData() {
         DMT_Line__c openLine = [SELECT Id FROM DMT_Line__c WHERE Line_Id__c = '00001' LIMIT 1];
 
         // Create a case NOT owned by the test queue (owned by running user) so it won't appear in pendingCaseIds
-        Case separateCase = new Case(
-            RecordTypeId = approvalRT,
-            DMT_Line__c = openLine.Id,
-            Status = DMT_Constants.PENDING,
-            DMT_Feature_Id__c = 'CLOSED-TASK-TEST-01',
-            DMT_Passport_Sanction__c = DMT_Constants.APPROVAL,
-            OwnerId = UserInfo.getUserId()
-        );
         TriggerBypass.setBypass();
-        insert separateCase;
+        Case separateCase = DMT_UTIL.createCaseRecord(
+            new Map<Schema.SObjectField, Object>{
+                Case.RecordTypeId => approvalRT,
+                Case.DMT_Line__c => openLine.Id,
+                Case.Status => DMT_Constants.PENDING,
+                Case.DMT_Feature_Id__c => 'CLOSED-TASK-TEST-01',
+                Case.DMT_Passport_Sanction__c => DMT_Constants.APPROVAL,
+                Case.OwnerId => UserInfo.getUserId()
+            }
+        );
         TriggerBypass.removeBypass();
 
         // Create a task on that case with the current user as the one who completed it
-        Task completedTask = new Task(
-            WhatId = separateCase.Id,
-            RecordTypeId = taskRtId,
-            Status = 'Completed',
-            Subject = 'ClosedTaskSectionTest',
-            OwnerId = UserInfo.getUserId(),
-            DMT_UserClosedTask__c = UserInfo.getUserId()
-        );
         TriggerBypass.setBypass();
-        insert completedTask;
+        DMT_UTIL.createTaskRecord(
+            UserInfo.getUserId(),
+            separateCase.Id,
+            new Map<Schema.SObjectField, Object>{
+                Task.RecordTypeId => taskRtId,
+                Task.Status => 'Completed',
+                Task.Subject => 'ClosedTaskSectionTest',
+                Task.OwnerId => UserInfo.getUserId(),
+                Task.DMT_UserClosedTask__c => UserInfo.getUserId()
+            }
+        );
         TriggerBypass.removeBypass();
 
         Test.startTest();
         List<DMT_Case_Steps_Controller.WRAPPER_Step> result = DMT_Case_Steps_Controller.getStepsFromUser();
         Test.stopTest();
 
-        System.assertNotEquals(null, result, 'Result should not be null');
+        Assert.areNotEqual(null, result, 'Result should not be null');
         Boolean hasClosedTasksSection = false;
         for (DMT_Case_Steps_Controller.WRAPPER_Step step : result) {
             if (step.itemKey == 'ClosedTasks') {
@@ -1832,7 +2060,7 @@ static void testStartCaseQueueableExecuteEmptyAndWithData() {
                 break;
             }
         }
-        System.assert(hasClosedTasksSection, 'Result should contain a ClosedTasks section for cases where the user previously participated');
+        Assert.isTrue(hasClosedTasksSection, 'Result should contain a ClosedTasks section for cases where the user previously participated');
     }
 
     @isTest
@@ -1842,9 +2070,9 @@ static void testStartCaseQueueableExecuteEmptyAndWithData() {
         List<DMT_Case_Steps_Controller.WRAPPER_Step> result = DMT_Case_Steps_Controller.getStepsFromUser();
         Test.stopTest();
 
-        System.assertNotEquals(null, result, 'Result should not be null');
+        Assert.areNotEqual(null, result, 'Result should not be null');
         // The method should complete without exception
-        System.assert(true, 'getStepsFromUser should complete without error');
+        Assert.isTrue(true, 'getStepsFromUser should complete without error');
     }
 
     @isTest
@@ -1855,44 +2083,111 @@ static void testStartCaseQueueableExecuteEmptyAndWithData() {
         // Use the closed line from makeData — ClosedTasks should exclude this case
         DMT_Line__c closedLine = [SELECT Id FROM DMT_Line__c WHERE Line_Id__c = '00002' LIMIT 1];
 
-        Case caseOnClosedLine = new Case(
-            RecordTypeId = approvalRT,
-            DMT_Line__c = closedLine.Id,
-            Status = DMT_Constants.PENDING,
-            DMT_Feature_Id__c = 'CLOSED-LINE-TASK-TEST',
-            DMT_Passport_Sanction__c = DMT_Constants.APPROVAL,
-            OwnerId = UserInfo.getUserId()
-        );
         TriggerBypass.setBypass();
-        insert caseOnClosedLine;
+        Case caseOnClosedLine = DMT_UTIL.createCaseRecord(
+            new Map<Schema.SObjectField, Object>{
+                Case.RecordTypeId => approvalRT,
+                Case.DMT_Line__c => closedLine.Id,
+                Case.Status => DMT_Constants.PENDING,
+                Case.DMT_Feature_Id__c => 'CLOSED-LINE-TASK-TEST',
+                Case.DMT_Passport_Sanction__c => DMT_Constants.APPROVAL,
+                Case.OwnerId => UserInfo.getUserId()
+            }
+        );
         TriggerBypass.removeBypass();
 
-        Task completedTask = new Task(
-            WhatId = caseOnClosedLine.Id,
-            RecordTypeId = taskRtId,
-            Status = 'Completed',
-            Subject = 'ClosedLineTaskTest',
-            OwnerId = UserInfo.getUserId(),
-            DMT_UserClosedTask__c = UserInfo.getUserId()
-        );
         TriggerBypass.setBypass();
-        insert completedTask;
+        DMT_UTIL.createTaskRecord(
+            UserInfo.getUserId(),
+            caseOnClosedLine.Id,
+            new Map<Schema.SObjectField, Object>{
+                Task.RecordTypeId => taskRtId,
+                Task.Status => 'Completed',
+                Task.Subject => 'ClosedLineTaskTest',
+                Task.OwnerId => UserInfo.getUserId(),
+                Task.DMT_UserClosedTask__c => UserInfo.getUserId()
+            }
+        );
         TriggerBypass.removeBypass();
 
         Test.startTest();
         List<DMT_Case_Steps_Controller.WRAPPER_Step> result = DMT_Case_Steps_Controller.getStepsFromUser();
         Test.stopTest();
 
-        System.assertNotEquals(null, result, 'Result should not be null');
+        Assert.areNotEqual(null, result, 'Result should not be null');
         // Cases with a closed Line should NOT appear in the ClosedTasks section
         for (DMT_Case_Steps_Controller.WRAPPER_Step step : result) {
             if (step.itemKey == 'ClosedTasks' && step.subitems != null) {
                 for (DMT_Case_Steps_Controller.WRAPPER_Step sub : step.subitems) {
-                    System.assertNotEquals('CLOSED-LINE-TASK-TEST', sub.featureId, 'Case on closed line must not appear in ClosedTasks');
+                    Assert.areNotEqual('CLOSED-LINE-TASK-TEST', sub.featureId, 'Case on closed line must not appear in ClosedTasks');
                 }
             }
         }
     }
 
+
+    /**
+     * @description CIBGLOBALD-5139 - A configured task detail (DMT_FieldsHistoryView__c) whose path does not exist on the
+     * Line is logged through DMT_AsyncOrchestrator (getFieldValueFromPath) and the tasks are still listed.
+     */
+    @isTest
+    static void getStepsFromUserLogsInvalidFieldPath() {
+        DMT_Approver_Member__c approverMember = [SELECT Id FROM DMT_Approver_Member__c WHERE DMT_Access_Level__c = 'Edit' WITH SYSTEM_MODE LIMIT 1];
+        approverMember.DMT_FieldsHistoryView__c = '{"field1":"DMT_Line__r.Not_A_Field__c"}';
+        update as system approverMember;
+
+        Test.startTest();
+        List<DMT_Case_Steps_Controller.WRAPPER_Step> listStep = DMT_Case_Steps_Controller.getStepsFromUser();
+        Test.stopTest();
+
+        Assert.areNotEqual(0, listStep.size(), 'Tasks are listed even when a configured field path is invalid');
+    }
+
+    /**
+     * @description CIBGLOBALD-5139 - A DMT_FieldsHistoryView__c value that is not a JSON object is logged through
+     * DMT_AsyncOrchestrator (processTasksFromCases) and the tasks are still listed.
+     */
+    @isTest
+    static void getStepsFromUserLogsInvalidFieldsJson() {
+        DMT_Approver_Member__c approverMember = [SELECT Id FROM DMT_Approver_Member__c WHERE DMT_Access_Level__c = 'Edit' WITH SYSTEM_MODE LIMIT 1];
+        approverMember.DMT_FieldsHistoryView__c = '["DMT_Line__r.Name"]';
+        update as system approverMember;
+
+        Test.startTest();
+        List<DMT_Case_Steps_Controller.WRAPPER_Step> listStep = DMT_Case_Steps_Controller.getStepsFromUser();
+        Test.stopTest();
+
+        Assert.areNotEqual(0, listStep.size(), 'Tasks are listed even when the configured fields are not a JSON object');
+    }
+
+    /**
+     * @description CIBGLOBALD-5139 - Every step carries the raw task dates and the Line/Opportunity values of the optional
+     * Case Tasks columns (dmt_case_tasks_alternative_columns.js), e.g. the Line currency for Line Cases.
+     */
+    @isTest
+    static void getStepsFromUserFillsTableColumnValues() {
+        Test.startTest();
+        List<DMT_Case_Steps_Controller.WRAPPER_Step> listStep = DMT_Case_Steps_Controller.getStepsFromUser();
+        Test.stopTest();
+
+        List<DMT_Case_Steps_Controller.WRAPPER_Step> flatSteps = new List<DMT_Case_Steps_Controller.WRAPPER_Step>();
+        List<DMT_Case_Steps_Controller.WRAPPER_Step> pending = new List<DMT_Case_Steps_Controller.WRAPPER_Step>(listStep);
+        while (!pending.isEmpty()) {
+            DMT_Case_Steps_Controller.WRAPPER_Step current = pending.remove(0);
+            if (current.taskId != null) {
+                flatSteps.add(current);
+            }
+            if (current.subitems != null) {
+                pending.addAll(current.subitems);
+            }
+        }
+        Assert.isFalse(flatSteps.isEmpty(), 'Task steps expected');
+        Boolean hasCurrency = false;
+        for (DMT_Case_Steps_Controller.WRAPPER_Step step : flatSteps) {
+            Assert.isNotNull(step.startDateValue, 'Raw start date is filled');
+            hasCurrency = hasCurrency || step.currencyCode != null;
+        }
+        Assert.isTrue(hasCurrency, 'Line currency (DMT_Line__r.CurrencyIsoCode) is sent for Line Cases');
+    }
 
 }

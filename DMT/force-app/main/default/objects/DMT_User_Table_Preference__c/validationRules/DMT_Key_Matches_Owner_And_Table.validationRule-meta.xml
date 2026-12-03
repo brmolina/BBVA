@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<ValidationRule xmlns="http://soap.sforce.com/2006/04/metadata">
+    <!-- CIBGLOBALD-5139 -->
+    <fullName>DMT_Key_Matches_Owner_And_Table</fullName>
+    <active>true</active>
+    <description>CIBGLOBALD-5139 - The record belongs to one user and one table: the unique key must stay Owner Id + underscore + table key. Blocks a change of owner, table key or unique key, so a user never has two records for the same table.</description>
+    <errorConditionFormula>DMT_Unique_Key__c &lt;&gt; CASESAFEID(OwnerId) &amp; &quot;_&quot; &amp; DMT_Table_Key__c</errorConditionFormula>
+    <errorMessage>Table preferences belong to the user who saved them: the owner, the table key and the unique key cannot be changed.</errorMessage>
+</ValidationRule>

@@ -220,6 +220,11 @@
         <apexClass>DMT_CaseOwnerType_Selector</apexClass>
         <enabled>true</enabled>
     </classAccesses>
+    <!-- CIBGLOBALD-5139 -->
+    <classAccesses>
+        <apexClass>DMT_CaseTasksTable_Controller</apexClass>
+        <enabled>true</enabled>
+    </classAccesses>
     <classAccesses>
         <apexClass>DMT_Case_Steps_Controller</apexClass>
         <enabled>true</enabled>
@@ -1273,6 +1278,10 @@
         <enabled>true</enabled>
     </classAccesses>
     <classAccesses>
+        <apexClass>DMT_TeamMember_Service</apexClass>
+        <enabled>true</enabled>
+    </classAccesses>
+    <classAccesses>
         <apexClass>DMT_TrackedComponent</apexClass>
         <enabled>true</enabled>
     </classAccesses>
@@ -1384,7 +1393,6 @@
         <apexClass>XSellTriggerHelper</apexClass>
         <enabled>true</enabled>
     </classAccesses>
-    <classAccesses><apexClass>DMT_TeamMember_Service</apexClass><enabled>true</enabled></classAccesses>
     <customMetadataTypeAccesses>
         <enabled>true</enabled>
         <name>DES_User_Roles__mdt</name>
@@ -6104,6 +6112,11 @@
     </fieldPermissions>
     <fieldPermissions>
         <editable>true</editable>
+        <field>DMT_Risk_Line_Term__c.DMT_Individual_Disposal_Approval__c</field>
+        <readable>true</readable>
+    </fieldPermissions>
+    <fieldPermissions>
+        <editable>true</editable>
         <field>DMT_Risk_Line_Term__c.DMT_Init_Term__c</field>
         <readable>true</readable>
     </fieldPermissions>
@@ -6880,6 +6893,12 @@
     <fieldPermissions>
         <editable>true</editable>
         <field>DMT_Underlying__c.DMT_Upfront_Fees_amount__c</field>
+        <readable>true</readable>
+    </fieldPermissions>
+    <!-- CIBGLOBALD-5139 -->
+    <fieldPermissions>
+        <editable>true</editable>
+        <field>DMT_User_Table_Preference__c.DMT_Preferences__c</field>
         <readable>true</readable>
     </fieldPermissions>
     <fieldPermissions>
@@ -11523,6 +11542,17 @@
         <object>DMT_Underlying__c</object>
         <viewAllFields>false</viewAllFields>
         <viewAllRecords>true</viewAllRecords>
+    </objectPermissions>
+    <!-- CIBGLOBALD-5139 -->
+    <objectPermissions>
+        <allowCreate>true</allowCreate>
+        <allowDelete>true</allowDelete>
+        <allowEdit>true</allowEdit>
+        <allowRead>true</allowRead>
+        <modifyAllRecords>false</modifyAllRecords>
+        <object>DMT_User_Table_Preference__c</object>
+        <viewAllFields>false</viewAllFields>
+        <viewAllRecords>false</viewAllRecords>
     </objectPermissions>
     <objectPermissions>
         <allowCreate>true</allowCreate>

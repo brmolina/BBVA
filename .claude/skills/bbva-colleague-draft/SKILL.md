@@ -1,6 +1,6 @@
 ---
 name: bbva-colleague-draft
-description: Draft a message or question for a BBVA colleague (Diego, Fernando Serrano, Fernando González, Jorge, Javier, tech lead) in Spanish, in the user's own voice, as a copy-paste snippet, with any supporting screenshot uploaded to Drive. Use every time the user needs to write to a colleague.
+description: Draft a message for a colleague (requirement questions -> Diego, the tech lead; a proven bug another developer introduced -> that developer directly) in Spanish, in the user's own voice, as a copy-paste snippet, with any supporting screenshot uploaded to Drive. Use every time the user needs to write to a colleague.
 ---
 
 # BBVA draft for a colleague
@@ -9,9 +9,15 @@ description: Draft a message or question for a BBVA colleague (Diego, Fernando S
 
 - Finish the research that could answer the question yourself (org queries, both orgs, code). Send only what needs
   the colleague's decision, with the evidence (numbers, keys, examples).
-- Who decides what: Diego = scope / functional decisions; Fernando Serrano Pérez = profitability service attributes
-  and their placement; Fernando González = approval framework, DMT_Line_Helper; Jorge = reports, PREPRO tests,
-  hotfix steps; Javier = Underwriting renderer.
+- **Recipient depends on the subject (user rule 2026-12-02):**
+  - Requirement questions about a ticket (scope, expected behaviour, business rules) -> Diego (tech lead, possibly
+    scrum master). Someone else only when Diego says to ask a specific person, for that question only.
+  - A bug another developer introduced, found on the fly with evidence (their code, org, date, failing behaviour) ->
+    straight to that developer, not through Diego. Prove it first (stack trace, both orgs, the exact line); a
+    suspicion is not a bug.
+- Other people: Fernando González = developer colleague (no feature ownership). Fernando Serrano Pérez = role not
+  known (likely business owner or services side); answered the 5145 questions because Diego sent them to him.
+  Jorge, Javier = developer colleagues.
 
 ## Rules
 

@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<LightningComponentBundle xmlns="http://soap.sforce.com/2006/04/metadata">
+    <!-- CIBGLOBALD-5139 -->
+    <apiVersion>65.0</apiVersion>
+    <description>CIBGLOBALD-5139 - Display formats of the personalised DMT tables</description>
+    <isExposed>false</isExposed>
+</LightningComponentBundle>
