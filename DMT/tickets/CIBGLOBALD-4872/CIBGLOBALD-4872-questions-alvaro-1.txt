@@ -1,0 +1,13 @@
+Sobre la CIBGLOBALD-4872, antes de empezar tengo unas dudas:
+
+1. Cambio de estado: el requerimiento dice Draft -> Approval, pero el flujo normal es Draft -> Proposal -> Approval (en DEV 334 y 162 cambios; Draft -> Approval directo solo 22). Propongo hacerlo en dos pasos, Draft -> Proposal y Proposal -> Approval, igual que el manual. ¿Confirmas?
+2. Case de aprobación: la feature "ST14 - Business Approval" no tiene autoWorkflowRequest en ningún Passport de línea (DEV y PRE2), así que el arranque automático actual no crea el Case. Propongo arrancar solo la primera feature de aprobación, con el mismo proceso que el botón Request del Passport (DMT_Case_Steps_Controller / startCase), bulkificado. ¿Es así?
+3. Conflicto con el arranque automático actual: al pasar a Approval, el trigger ya arranca las features con autoWorkflowRequest = "Y" (pocas, pero existen: DEV "Limit Feature test 4", PRE2 "Credit Risk Approval"), y lo hace con el Passport guardado antes del refresco. Si la primera feature de aprobación es una de esas, los dos procesos intentarían arrancarla. Propongo que el Request masivo la salte cuando tenga autoWorkflowRequest = "Y" y deje que la arranque el proceso automático. ¿Te parece bien?
+4. Líneas seleccionables: ¿solo las Draft que vienen de una renovación (DMT_Parent_Line__c relleno) o cualquier línea en Draft?
+5. En el path manual, cuando una TL sale de Draft se muestra el aviso de las líneas anteriores que se van a cancelar y se hace el check de HPG de counterparty. ¿Lo mostramos también en el Request masivo (por ejemplo en el modal de confirmación) o no aplica?
+6. El primer mockup (modal "Confirmación de Renovación Masiva" justo después de renovar): ¿entra en este ticket? Eso toca tu flujo de Renew en dmtLinesManagementContent. Si no, propongo solo un botón Request en Multi-actions y el modal de progreso.
+7. Para no pisarnos: propongo poner el backend en una clase Apex nueva y en dmtLinesManagementContent solo el botón y la llamada. ¿Te parece bien o prefieres que vaya en DMT_LinesBulkActionController?
+8. ¿Está previsto un Request masivo de Opportunities en la pestaña Opportunities? Si es así, lo diseño desde ya para Line y Opportunity (mismo proceso, distinto objeto) y la parte de Opportunity queda lista para activarla después.
+9. Visibilidad del botón: ¿hay ya criterio de negocio? Mientras tanto propongo las mismas condiciones que Renew.
+10. Fallos parciales: propongo que las líneas que fallen se registren y el resto sigan, con un email final al usuario con el resultado (como Bulk Import). ¿Os vale o negocio quiere rollback de todo el lote?
+11. Volumen: ¿cuántas líneas como máximo se seleccionarían de una vez? Es para dimensionar el proceso asíncrono.

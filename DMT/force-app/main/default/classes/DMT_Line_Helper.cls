@@ -1942,8 +1942,12 @@ public with sharing class DMT_Line_Helper{
             if (String.isBlank(current.DMT_Init_Term__c) || String.isBlank(current.DMT_End_Term__c)) {
                 return 'Tipo de riesgo ' + riskType + ': algún intervalo del tramo está vacío.';
             }
-            Integer currentInit = Integer.valueOf(current.DMT_Init_Term__c);
-            Integer currentEnd = Integer.valueOf(current.DMT_End_Term__c);
+            Integer currentInit = parseTermDays(current.DMT_Init_Term__c); // CIBGLOBALD-4872
+            Integer currentEnd = parseTermDays(current.DMT_End_Term__c); // CIBGLOBALD-4872
+            // CIBGLOBALD-4872 - Enhancement fix to existing process: a term that is not whole days fails only its own Line
+            if (currentInit == null || currentEnd == null) {
+                return invalidTermFormatMessage(riskType, current);
+            }
 
             // Validación básica: el fin debe ser mayor que el inicio
             if (currentEnd <= currentInit) {
@@ -1956,8 +1960,12 @@ public with sharing class DMT_Line_Helper{
                 if (String.isBlank(other.DMT_Init_Term__c) || String.isBlank(other.DMT_End_Term__c)) {
                     return 'Tipo de riesgo ' + riskType + ': algún intervalo del tramo está vacío.';
                 }
-                Integer otherInit = Integer.valueOf(other.DMT_Init_Term__c);
-                Integer otherEnd = Integer.valueOf(other.DMT_End_Term__c);
+                Integer otherInit = parseTermDays(other.DMT_Init_Term__c); // CIBGLOBALD-4872
+                Integer otherEnd = parseTermDays(other.DMT_End_Term__c); // CIBGLOBALD-4872
+                // CIBGLOBALD-4872 - Enhancement fix to existing process: same format check for the compared term
+                if (otherInit == null || otherEnd == null) {
+                    return invalidTermFormatMessage(riskType, other);
+                }
 
                 // Dos intervalos se solapan si uno empieza antes de que termine el otro
                 if (currentInit < otherEnd && otherInit < currentEnd && currentEnd != otherInit) {
@@ -1976,6 +1984,30 @@ public with sharing class DMT_Line_Helper{
         }
 
         return null;
+    }
+
+    /**
+     * CIBGLOBALD-4872 - Enhancement fix to existing process: term in whole days ('0', '1095', as written by
+     * DMT_LinesBulkActionController and dmt_risk_limit_table), or null when it is not a whole number
+     * (e.g. '0D', '3Y'), so validateTermGroup reports it on that Line instead of throwing a TypeException
+     * that fails every Line of the same save.
+     */
+    private static Integer parseTermDays(String term) {
+        if (String.isBlank(term)) {
+            return null;
+        }
+        try {
+            return Integer.valueOf(term);
+        } catch (TypeException e) {
+            return null;
+        }
+    }
+
+    /**
+     * CIBGLOBALD-4872 - Enhancement fix to existing process: validation message for a term that is not whole days.
+     */
+    private static String invalidTermFormatMessage(String riskType, DMT_Risk_Line_Term__c term) {
+        return 'Risk type ' + riskType + ': the term [' + term.DMT_Init_Term__c + '-' + term.DMT_End_Term__c + '] is not in a valid format (whole days).';
     }
 
     /**
