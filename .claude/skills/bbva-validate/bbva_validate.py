@@ -137,6 +137,30 @@ DML = re.compile(r"^\s*(insert|update|delete|upsert|undelete)\s+(?!as\s)", re.I)
 DB_DML = re.compile(r"Database\.(insert|update|delete|upsert|undelete)\s*\(", re.I)
 
 
+SPANISH = re.compile(r"[áéíóúñÁÉÍÓÚÑ¿¡]|\b(el|la|los|las|del|que|una|para|con|tiene|debe|tramo|línea|linea|"
+                     r"riesgo|formato|válido|valido|error al|no se|se ha)\b", re.I)
+
+
+def added_lines(ticket, f, lines, near):
+    """Indexes of the lines the ticket added: diff against DMT/tickets/<TICKET>/<TICKET>-org-original/<same
+    path under force-app/main/default> when that baseline exists, else the lines under a ticket marker."""
+    import difflib
+    import os
+    norm = f.replace("\\", "/")
+    key = "force-app/main/default/"
+    if key in norm:
+        root = norm[:norm.index(key)]
+        base = os.path.join(root, "tickets", ticket, f"{ticket}-org-original", norm[norm.index(key) + len(key):])
+        if os.path.exists(base):
+            old = read(base).split("\n")
+            out = set()
+            for tag, i1, i2, j1, j2 in difflib.SequenceMatcher(None, old, lines, autojunk=False).get_opcodes():
+                if tag in ("replace", "insert"):
+                    out.update(range(j1, j2))
+            return sorted(out)
+    return sorted(i for i in near if i < len(lines))
+
+
 def check_code(ticket, files):
     for f in files:
         text = read(f)
@@ -164,6 +188,10 @@ def check_code(ticket, files):
                 warn(f"{f}:{i + 1}: Database DML without AccessLevel (check the next lines): {l.strip()[:70]}")
             if "DES_Exception_Utils.logException" in l and i in near:
                 fail(f"{f}:{i + 1}: use DMT_AsyncOrchestrator + DMT_LogExceptionPayload")
+        # Rulebook 5.1: English only (names, comments, string literals) on every line the ticket added
+        for i in added_lines(ticket, f, lines, near):
+            if SPANISH.search(lines[i]):
+                fail(f"{f}:{i + 1}: Spanish in code (rulebook 5.1, English only): {lines[i].strip()[:80]}")
         if re.search(r"@isTest", text, re.I) and re.search(r"System\.assert", text):
             fail(f"{f}: test class touched: replace every System.assert* with Assert.* (whole file)")
         for i in marker_lines:
