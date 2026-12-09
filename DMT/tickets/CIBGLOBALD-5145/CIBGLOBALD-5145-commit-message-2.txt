@@ -1,0 +1,3 @@
+CIBGLOBALD-5145 - Profitability renderer test setup aligned with the current test data utilities
+
+- DMT_ProfitabilityRendererTest: test setup takes the released version, creating the Opportunity client, the PricebookEntry and the Opportunity tenor through DMT_UtilTestClass (createOpportunityClientRecord, createPricebookEntryRecord, createOpportunityTenorRecord) instead of the DMT_Test_DataFactory methods that no longer exist, so the class compiles again. The Expected Loss test is unchanged.

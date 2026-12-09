@@ -1,0 +1,6 @@
+CIBGLOBALD-5134 - Opportunity part removed: no Participant delete on Opportunity delete, Opportunity.trigger back to its original version
+
+- Opportunity.trigger: removed the before delete record type fallback to Trigger.old and the DMT block call on delete. The trigger has no CIBGLOBALD-5134 change.
+- DMT_OpportunityTriggerHandler: removed deleteParticipantsOfDeletedOpportunities (marked // CIBGLOBALD-5134 - removed).
+- DMT_TeamMember_Service: removed deleteParticipantsOfOpportunities; the service only deletes the Participants of deleted Lines (dmt_line_trigger before delete).
+- DMT_TeamMember_Service_Test: removed deleteOpportunityDeletesItsParticipantsTest.

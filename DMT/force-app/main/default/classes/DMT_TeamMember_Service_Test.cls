@@ -1,6 +1,6 @@
 /**
- * CIBGLOBALD-5134 - Tests for DMT_TeamMember_Service: deleting a Line or a DMT Opportunity deletes its Participants
- * (fired from dmt_line_trigger in before delete; the Opportunity path is called through DMT_OpportunityTriggerHandler).
+ * CIBGLOBALD-5134 - Tests for DMT_TeamMember_Service: deleting a Line deletes its Participants
+ * (fired from dmt_line_trigger in before delete).
  */
 @isTest
 private class DMT_TeamMember_Service_Test {
@@ -55,19 +55,7 @@ private class DMT_TeamMember_Service_Test {
         Assert.areEqual(1, [SELECT COUNT() FROM DMT_TeamMember__c WHERE Name = 'opportunityOnly'], 'Participant of another record is not touched');
     }
 
-    @isTest
-    private static void deleteOpportunityDeletesItsParticipantsTest() {
-        // CIBGLOBALD-5134 - The Opportunity.trigger call was not approved by ANS: the handler is called directly with the records a before delete would pass
-        Opportunity opp = [SELECT Id, RecordTypeId FROM Opportunity WHERE Id IN (SELECT Opportunity__c FROM DMT_TeamMember__c WHERE Name = 'opportunityOnly') LIMIT 1];
-
-        Test.startTest();
-        new DMT_OpportunityTriggerHandler().deleteParticipantsOfDeletedOpportunities(new List<Opportunity>{ opp });
-        Test.stopTest();
-
-        Assert.areEqual(0, [SELECT COUNT() FROM DMT_TeamMember__c WHERE Name = 'opportunityOnly'], 'Participant of the deleted Opportunity is deleted');
-        Assert.areEqual(1, [SELECT COUNT() FROM DMT_TeamMember__c WHERE Name = 'lineAndOpportunity' AND Line__c != null], 'Participant still linked to a Line is kept');
-        Assert.areEqual(1, [SELECT COUNT() FROM DMT_TeamMember__c WHERE Name = 'lineOnly'], 'Participant of another record is not touched');
-    }
+    // CIBGLOBALD-5134 - removed: deleteOpportunityDeletesItsParticipantsTest (Opportunity.trigger change not deployed)
 
     @isTest
     private static void participantNotDeletedIsLoggedTest() {

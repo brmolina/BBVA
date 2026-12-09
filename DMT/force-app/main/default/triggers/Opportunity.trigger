@@ -168,6 +168,7 @@ trigger Opportunity on Opportunity (before insert,before update,before delete,af
                 DMT_CloseWonNotificationService.sendDraftOppNotifications(Trigger.new, Trigger.oldMap);
                 DMT_OwnerNotificationService.syncOwnerSubscriptions(Trigger.new, Trigger.oldMap); // CIBGLOBALD-4727
                 DMT_OwnerNotificationService.sendReadyToCloseOppNotifications(Trigger.new, Trigger.oldMap); // CIBGLOBALD-4727
+                dmtHandlerOpp.addRiskParticipantsOnApprovalEntry(Trigger.new, Trigger.oldMap);
                 dmtHandlerOpp.enqueueAutoWorkflowOnStageChange(Trigger.new, Trigger.oldMap);
                 dmtHandlerOpp.updatePassport_OppStatusChanged(Trigger.new,Trigger.oldMap);
                 dmtHandlerOpp.restartApprovalTasksOnOpportunityResubmission(Trigger.new, Trigger.oldMap);

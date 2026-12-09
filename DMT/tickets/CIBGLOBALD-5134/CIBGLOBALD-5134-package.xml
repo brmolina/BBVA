@@ -19,7 +19,6 @@
     </types>
     <types>
         <members>dmt_line_trigger</members>
-        <members>Opportunity</members>
         <name>ApexTrigger</name>
     </types>
     <version>65.0</version>

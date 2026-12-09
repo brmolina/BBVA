@@ -1,0 +1,11 @@
+CIBGLOBALD-5134 - Actualización: se retira la parte de Opportunity, el ticket sigue adelante
+
+- Opportunity.trigger no se modifica en este ticket: se retiran el before delete en el bloque DMT y el record type tomado de Trigger.old.
+- DMT_OpportunityTriggerHandler: se retira deleteParticipantsOfDeletedOpportunities (comentario // CIBGLOBALD-5134 - removed en su lugar).
+- DMT_TeamMember_Service: se retira deleteParticipantsOfOpportunities; solo borra los Participants de las Lines borradas (dmt_line_trigger, before delete).
+- DMT_TeamMember_Service_Test: se retira el test de borrado de Opportunity.
+- Al borrar una Opportunity DMT sus Participants siguen quedando sin Line ni Opportunity; no afecta al error de 50,000 query rows: la query de DMT_CreateTeamMemberApprover excluye los nulls y filtra por User__c, así que nunca lee esos registros.
+- Sin cambios: corrección del error de 50,000 query rows, alta y baja de Participants desde la tab Configuration y bloqueo FOR UPDATE contra duplicados en DMT_CreateTeamMemberCase.
+
+Cómo probar (sustituye el paso 6 de la nota técnica)
+6. Borrar una Line DMT de prueba que tenga Participants: SELECT COUNT() FROM DMT_TeamMember__c WHERE Line__c = null AND Opportunity__c = null no aumenta.

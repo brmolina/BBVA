@@ -52,3 +52,8 @@ Questions asked to the user 2026-12-01 (attribute name, Regulatory vs Economic t
 
 ## CLOSED 2026-12-01
 Committed on branch 5145 (46224977, includes the BBVA skills under .claude/skills), merged to main 871f7680, both pushed. Tree left on branch 5145 (not checked out to main) because session 5139 has uncommitted work in the shared tree.
+
+## 2026-12-04: release validation failed (DMTPRO, commit 4317e5e4)
+- DMT_ProfitabilityRendererTest did not compile: @testSetup (not our lines) called DMT_Test_DataFactory.generateOpportunityClient / generatePricebookEntry / generateOpportunityTenor, removed by Cavir's test-architecture refactor (DMTPRE2 factory + test 2026-11-30 11:37, DEV factory 2026-12-02). Our branch carried the old DEV setup (our 12-01 deploy predates the refactor in DEV).
+- Fix: setup taken from DMTPRE2 (DMT_UTIL createOpportunityClientRecord / createPricebookEntryRecord / createOpportunityTenorRecord); local = DMTPRE2 + our 5145 block only. DEV dry-run 0AfgN000003jB8sSAE + deploy 0AfgN000003jG8XSAU Succeeded 10/10, org == local.
+- Commit message 2 saved (CIBGLOBALD-5145-commit-message-2.txt). Personal repo commit pending until the user commits at work.

@@ -1,16 +1,23 @@
 // Test class for DMT_ProfitabilityRenderer
 @isTest
 public with sharing class DMT_ProfitabilityRendererTest {
+    private static final DMT_UtilTestClass DMT_UTIL = new DMT_UtilTestClass();
 
     @testSetup
     static void setupData() {
         TriggerBypass.setBypass();
         Opportunity opp = DMT_Test_DataFactory.generateOpportunity();
-        DMT_Test_DataFactory.generateOpportunityClient(opp.Id);
+        DMT_UTIL.createOpportunityClientRecord(opp.Id,new Map<Schema.SObjectField, Object>{
+                DMT_Opportunity_Client__c.Past2_FY_Corp_Synd_Lending_amount__c => 14,
+                DMT_Opportunity_Client__c.Revenues_Last_Year_number__c => 14,
+                DMT_Opportunity_Client__c.Counterpart__c => 'Corporates',
+                DMT_Opportunity_Client__c.DMT_Sector__c => 'N',
+                DMT_Opportunity_Client__c.g_upd_lmscl_internal_ratg_type__c => '-A'
+            });
         Product2 product2 = DMT_Test_DataFactory.generateProduct2();
-        PricebookEntry pricebookEntry = DMT_Test_DataFactory.generatePricebookEntry(product2);
+        PricebookEntry pricebookEntry = DMT_UTIL.createPricebookEntryRecord(product2.Id);
         OpportunityLineItem opportunityLineItem = DMT_Test_DataFactory.generateOpportunityLineItem(product2, pricebookEntry, opp);
-        DMT_Opportunity_Tenor__c tenor = DMT_Test_DataFactory.generateOpportunityTenor(opportunityLineItem);
+        DMT_Opportunity_Tenor__c tenor = DMT_UTIL.createOpportunityTenorRecord(opportunityLineItem.Id);
     }
 
     @isTest

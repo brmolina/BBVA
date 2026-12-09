@@ -1,5 +1,57 @@
 public without sharing class DMT_OpportunityTriggerHandler {
 
+    // CIBGLOBALD-4998: grant early read access without changing existing participants.
+    public void addRiskParticipantsOnApprovalEntry(List<Opportunity> opportunities, Map<Id, Opportunity> oldMap) {
+        Id dmtRecordType = Schema.SObjectType.Opportunity.getRecordTypeInfosByDeveloperName()
+            .get(DMT_Constants.RT_OPP_DMT_NAME).getRecordTypeId();
+        Map<Id, Set<Id>> approversByOpportunity = new Map<Id, Set<Id>>();
+        Set<Id> approverIds = new Set<Id>();
+        for (Opportunity opp : opportunities) {
+            Opportunity previous = oldMap.get(opp.Id);
+            if (opp.RecordTypeId != dmtRecordType || previous == null
+                || previous.StageName == DMT_Constants.APPROVAL || opp.StageName != DMT_Constants.APPROVAL) continue;
+            Set<Id> selected = new Set<Id>{opp.DMT_Booking_Unit_Risk_Analyst__c, opp.DMT_Approver__c};
+            selected.remove(null);
+            if (!selected.isEmpty()) {
+                approversByOpportunity.put(opp.Id, selected);
+                approverIds.addAll(selected);
+            }
+        }
+        if (approverIds.isEmpty()) return;
+        Map<Id, Map<Id, String>> usersByApprover = new Map<Id, Map<Id, String>>();
+        for (DMT_Approver_Member__c member : [
+            SELECT DMT_Approver__c, DMT_User__c, DMT_User__r.Name
+            FROM DMT_Approver_Member__c WHERE DMT_Approver__c IN :approverIds AND DMT_User__c != null
+        ]) {
+            if (!usersByApprover.containsKey(member.DMT_Approver__c))
+                usersByApprover.put(member.DMT_Approver__c, new Map<Id, String>());
+            usersByApprover.get(member.DMT_Approver__c).put(member.DMT_User__c, member.DMT_User__r.Name);
+        }
+        Set<String> existing = new Set<String>();
+        for (DMT_TeamMember__c participant : [
+            SELECT Opportunity__c, User__c FROM DMT_TeamMember__c
+            WHERE Opportunity__c IN :approversByOpportunity.keySet()
+        ]) existing.add(String.valueOf(participant.Opportunity__c) + ':' + participant.User__c);
+        List<DMT_TeamMember__c> additions = new List<DMT_TeamMember__c>();
+        for (Id opportunityId : approversByOpportunity.keySet()) {
+            for (Id approverId : approversByOpportunity.get(opportunityId)) {
+                if (!usersByApprover.containsKey(approverId)) continue;
+                for (Id userId : usersByApprover.get(approverId).keySet()) {
+                    String key = String.valueOf(opportunityId) + ':' + userId;
+                    if (existing.contains(key)) continue;
+                    existing.add(key);
+                    additions.add(new DMT_TeamMember__c(
+                        Opportunity__c = opportunityId, User__c = userId,
+                        Name = usersByApprover.get(approverId).get(userId),
+                        AccessLevel__c = 'Read', Team_Role__c = 'approver', DMT_ApprovalEdit__c = false
+                    ));
+                }
+            }
+        }
+        if (!additions.isEmpty()) insert additions;
+    }
+
+
     private static final String ENTIFIC_ES = 'ES';
 
     //SINGLETON PATTERN
@@ -768,15 +820,7 @@ public without sharing class DMT_OpportunityTriggerHandler {
         }
     }
 
-    /**
-     * CIBGLOBALD-5134 - Before delete: deletes the Participants (DMT_TeamMember__c) of the deleted DMT Opportunities
-     * (DMT_TeamMember_Service), while Opportunity__c still points to them (the lookup is SetNull).
-     */
-    public void deleteParticipantsOfDeletedOpportunities(List<Opportunity> oldOpps) {
-        DMT_TeamMember_Service.deleteParticipantsOfOpportunities(oldOpps);
-        // CIBGLOBALD-5134 - One flush at the end of the delete context (only DMT code of the DMT Opportunity delete)
-        DMT_AsyncOrchestrator.flush();
-    }
+    // CIBGLOBALD-5134 - removed: deleteParticipantsOfDeletedOpportunities (Opportunity.trigger change not deployed)
 
     private static void logRestartFailure(Exception e, String objectName, String methodName) {
         DMT_AsyncOrchestrator.enqueue(new DMT_LogExceptionPayload(
