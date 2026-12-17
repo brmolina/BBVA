@@ -1,4 +1,4 @@
-    /**
+/**
  * @description Apex of the Bulk Import screen (LWC dmt_bulk_import). CIBGLOBALD-4851: preview data (existing lines and
  * products, status context, value rules of the save), Process, job state, Update Line Status and Add OU (OU search).
  */
@@ -17,8 +17,12 @@ public without sharing class DMT_BulkImportController {
      */
     @AuraEnabled
     public static String processImport(String unitsJson, String jobId, String recordTypeName) {
-        List<Map<String, Object>> units = deserializeRows(unitsJson);
-        Id asyncJobId = Database.executeBatch(new DMT_BulkImportBatch(units, jobId, recordTypeName), DMT_BulkImportBatch.UNITS_PER_CHUNK);
+        // CIBGLOBALD-5228 - the batch reads the JSON in its start (asynchronous heap): this call no longer turns the whole
+        // load into maps in the 6 MB heap of the click
+        if (String.isBlank(unitsJson)) {
+            throw new AuraHandledException('There are no lines to process.');
+        }
+        Id asyncJobId = Database.executeBatch(new DMT_BulkImportBatch(unitsJson, jobId, recordTypeName), DMT_BulkImportBatch.UNITS_PER_CHUNK);
         return String.valueOf(asyncJobId);
     }
 
@@ -30,7 +34,7 @@ public without sharing class DMT_BulkImportController {
     @AuraEnabled
     public static Map<String, Object> getJobState(String asyncJobId) {
         AsyncApexJob job = [SELECT Status, NumberOfErrors, ExtendedStatus, JobItemsProcessed, TotalJobItems
-                            FROM AsyncApexJob WHERE Id = :asyncJobId];
+                            FROM AsyncApexJob WHERE Id = :asyncJobId WITH SYSTEM_MODE]; // CIBGLOBALD-5228
         return new Map<String, Object>{
             'status'         => job.Status,
             'errors'         => job.NumberOfErrors,
@@ -46,11 +50,11 @@ public without sharing class DMT_BulkImportController {
      */
     @AuraEnabled
     public static String getStatusJobAfterLoad(String loadAsyncJobId) {
-        AsyncApexJob load = [SELECT CreatedById, CreatedDate FROM AsyncApexJob WHERE Id = :loadAsyncJobId];
+        AsyncApexJob load = [SELECT CreatedById, CreatedDate FROM AsyncApexJob WHERE Id = :loadAsyncJobId WITH SYSTEM_MODE]; // CIBGLOBALD-5228
         List<AsyncApexJob> jobs = [SELECT Id FROM AsyncApexJob
                                    WHERE ApexClass.Name = 'DMT_BatchSanctionAMIWEB' AND JobType = 'BatchApex'
                                      AND CreatedById = :load.CreatedById AND CreatedDate >= :load.CreatedDate
-                                   ORDER BY CreatedDate ASC LIMIT 1];
+                                   WITH SYSTEM_MODE ORDER BY CreatedDate ASC LIMIT 1]; // CIBGLOBALD-5228
         return jobs.isEmpty() ? null : String.valueOf(jobs[0].Id);
     }
 
@@ -92,7 +96,7 @@ public without sharing class DMT_BulkImportController {
             throw new AuraHandledException('OU ' + code + ' has no active users with a DMT Read/Write role.');
         }
         Set<Id> addedUserIds = new Set<Id>(ouUserIds);
-        for (DMT_Line__c line : [SELECT OwnerId FROM DMT_Line__c WHERE Line_Id__c IN :lineIds]) {
+        for (DMT_Line__c line : [SELECT OwnerId FROM DMT_Line__c WHERE Line_Id__c IN :lineIds WITH SYSTEM_MODE]) { // CIBGLOBALD-5228
             if (line.OwnerId.getSObjectType() == User.SObjectType) {
                 addedUserIds.add(line.OwnerId);
             }
@@ -138,7 +142,7 @@ public without sharing class DMT_BulkImportController {
         Set<Id> ouUserIds = DMT_BulkImportOuParticipantsBatch.writeUsersOfOu(ouCode == null ? null : ouCode.trim());
         Map<Id, Set<Id>> expectedByLine = new Map<Id, Set<Id>>();
         Set<Id> allUserIds = new Set<Id>(ouUserIds);
-        for (DMT_Line__c line : [SELECT Id, OwnerId FROM DMT_Line__c WHERE Line_Id__c IN :lineIds]) {
+        for (DMT_Line__c line : [SELECT Id, OwnerId FROM DMT_Line__c WHERE Line_Id__c IN :lineIds WITH SYSTEM_MODE]) { // CIBGLOBALD-5228
             Set<Id> userIds = new Set<Id>(ouUserIds);
             if (line.OwnerId.getSObjectType() == User.SObjectType) {
                 userIds.add(line.OwnerId);
@@ -153,7 +157,7 @@ public without sharing class DMT_BulkImportController {
         Set<String> found = new Set<String>();
         for (DMT_TeamMember__c member : [SELECT Line__c, User__c FROM DMT_TeamMember__c
                                          WHERE Line__c IN :expectedByLine.keySet() AND User__c IN :allUserIds
-                                           AND AccessLevel__c IN ('Edit', 'All') AND DMT_ApprovalEdit__c = true]) {
+                                           AND AccessLevel__c IN ('Edit', 'All') AND DMT_ApprovalEdit__c = true WITH SYSTEM_MODE]) { // CIBGLOBALD-5228
             String key = String.valueOf(member.Line__c) + ':' + String.valueOf(member.User__c);
             if (expectedByLine.get(member.Line__c).contains(member.User__c) && found.add(key)) {
                 missing--;
@@ -166,6 +170,7 @@ public without sharing class DMT_BulkImportController {
     public static List<DMT_Line__c> getExistingLines(List<String> lineIds) {
         // query adds the Treasury Lines file columns (DMT_Client_Entific__c to DMT_Client_Use__c),
         // compared by the LWC (New / Will Update / No Changes)
+        // CIBGLOBALD-5228 - query adds the Booking Unit Risk Analyst and its entific (bulkImportRules.lineRuleError)
         return [
             SELECT Id, Name, Line_Id__c, Status__c, CurrencyIsoCode, Booking_Geography__c,
                    Client__r.Name, Client_Code__c,
@@ -175,11 +180,11 @@ public without sharing class DMT_BulkImportController {
                    DMT_Client_Entific__c, Golden_Code__c, FD_Amount__c, DvP_Amount__c, First_Breakclause__c, Waiver__c,
                    DMT_Mitigant_Agreement_comments__c, DMT_Additional_Restrictions__c, DMT_Client_Use__c,
                    Client_Type__c, Custom_Association__c, Client__r.RecordType.DeveloperName, Closed__c,
-                   DMT_Allow_Approval_Edit__c
+                   DMT_Allow_Approval_Edit__c, DMT_Booking_Unit_Risk_Analyst__c, DMT_Booking_Unit_Risk_Analyst__r.DMT_Entific__c
             FROM DMT_Line__c
             WHERE Line_Id__c IN :lineIds
-            LIMIT :lineIds.size()
-        ];
+            WITH SYSTEM_MODE
+        ]; // CIBGLOBALD-5228 - no LIMIT: a Line ID can be on several lines (not unique), the LWC refuses those
     }
 
     /**
@@ -207,11 +212,27 @@ public without sharing class DMT_BulkImportController {
             clientRecordTypeByCode.put(code, client.RecordType == null ? null : client.RecordType.DeveloperName);
         }
         return new Map<String, Object>{
-            'profileName'      => [SELECT Name FROM Profile WHERE Id = :UserInfo.getProfileId()].Name,
+            'profileName'      => [SELECT Name FROM Profile WHERE Id = :UserInfo.getProfileId() WITH SYSTEM_MODE].Name, // CIBGLOBALD-5228
             'clientTypeByCode' => clientTypeByCode,
             'clientRecordTypeByCode' => clientRecordTypeByCode,
             'fileValueRules'   => DMT_BulkImportBatch.fileValueRules() // value checks of the save, before Process
         };
+    }
+
+    /**
+     * CIBGLOBALD-5228 - The owner IDs of the file (DMT_ID_User__c) that belong to an active user, as stored, for the LWC
+     * (dmt_bulk_import) to warn before Process when a line keeps its owner or gets the user running the load (same query
+     * as the load, DMT_BulkImportBatch.activeUsersByExtId).
+     */
+    @AuraEnabled
+    public static List<String> getActiveUserIds(List<String> userIds) {
+        Set<String> extIds = new Set<String>();
+        for (String userId : userIds == null ? new List<String>() : userIds) {
+            if (String.isNotBlank(userId)) {
+                extIds.add(userId.trim());
+            }
+        }
+        return new List<String>(DMT_BulkImportBatch.activeUsersByExtId(extIds).keySet());
     }
 
     /**
@@ -226,8 +247,8 @@ public without sharing class DMT_BulkImportController {
                    DMT_Amount__c, DMT_FDAmount__c, DMT_DVPAmount__c, DMT_Term__c
             FROM Custom_Association_Client__c
             WHERE Custom_Association__r.DMT_Line__r.Line_Id__c IN :lineIds
-            ORDER BY Custom_Association__c, CreatedDate
-        ];
+            WITH SYSTEM_MODE ORDER BY Custom_Association__c, CreatedDate
+        ]; // CIBGLOBALD-5228
     }
 
     @AuraEnabled
@@ -245,8 +266,8 @@ public without sharing class DMT_BulkImportController {
                    gf_payment_frequency__c, gf_group_priority_line_id__c,
                    gf_inscol_months_grace_number__c
             FROM DMT_Risk_Line_Term__c
-            WHERE DMT_Line__r.Line_Id__c IN :lineIds
-        ];
+            WHERE DMT_Line__r.Line_Id__c IN :lineIds WITH SYSTEM_MODE
+        ]; // CIBGLOBALD-5228
     }
 
     /**
@@ -259,8 +280,8 @@ public without sharing class DMT_BulkImportController {
             SELECT Id, Line__r.Line_Id__c, Product_Code_Value__c, Max_Tenor_WC__c,
                    DMT_DerivativeRestriction__c, DMT_FDRestriction__c, DMT_DVPRestriction__c
             FROM DMT_Line_Product_Item__c
-            WHERE Line__r.Line_Id__c IN :lineIds
-        ];
+            WHERE Line__r.Line_Id__c IN :lineIds WITH SYSTEM_MODE
+        ]; // CIBGLOBALD-5228
     }
 
     @AuraEnabled
@@ -269,8 +290,8 @@ public without sharing class DMT_BulkImportController {
             SELECT Id, Name, Line_Id__c, Status__c, CurrencyIsoCode, Booking_Geography__c
             FROM DMT_Line__c
             WHERE Line_Id__c IN :lineIds
-            LIMIT :lineIds.size()
-        ];
+            WITH SYSTEM_MODE LIMIT :lineIds.size()
+        ]; // CIBGLOBALD-5228
     }
 
     @AuraEnabled
@@ -279,16 +300,8 @@ public without sharing class DMT_BulkImportController {
             SELECT Id, Name, DMT_RiskLineTermId__c, DMT_Line__r.Name, DMT_Line__r.Line_Id__c
             FROM DMT_Risk_Line_Term__c
             WHERE DMT_RiskLineTermId__c IN :termIds
-            LIMIT 200
-        ];
+            WITH SYSTEM_MODE LIMIT 200
+        ]; // CIBGLOBALD-5228
     }
-
-    private static List<Map<String, Object>> deserializeRows(String rowsJson) {
-        List<Object> raw = (List<Object>) JSON.deserializeUntyped(rowsJson);
-        List<Map<String, Object>> rows = new List<Map<String, Object>>();
-        for (Object o : raw) {
-            rows.add((Map<String, Object>) o);
-        }
-        return rows;
-    }
+    // CIBGLOBALD-5228 - deserializeRows removed: processImport sends the JSON to the batch, which reads it in start
 }

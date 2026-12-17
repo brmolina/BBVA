@@ -33,6 +33,22 @@
  *  Picklists DMT_Risk_Line_Term__c.DMT_Init_Term__c / DMT_End_Term__c | Apex DMT_BulkImportBatch.checkTermDays and termDays
  *  Apex DMT_BulkImportBatch.buildUnit (buildLine, putValue,           | rowSaveError (field types and picklist days come
  *  checkTermDays, parseDateValue, parseDecimal)                       | from DMT_BulkImportBatch.fileValueRules)
+ *  CIBGLOBALD-5228:                                                   |
+ *  Field lengths and restricted picklist values (describe)            | textLimitError (from fileValueRules maxLengths,
+ *                                                                     | picklistValues; Apex putValue)
+ *  Validation rules DMT_Line__c.Dates_In_Line, Name_Line_Test,        | lineRuleError (Apex DMT_BulkImportBatch.lineRuleError)
+ *  DMT_Amount_Positive, LastLevelIdBlankWhenAmountFilled              |
+ *  Flow DMT_BeforeCreateLine (Booking_Unit_Risk_Analyst_Correct_      | bookingAnalystReason (Apex
+ *  Entific) + validation rule Incorrect_Booking_unit_risk_analyst     | DMT_BulkImportBatch.bookingAnalystError)
+ *  Validation rules DMT_Risk_Line_Term__c.ValidateCorrectTerms,       | termRuleError (Apex DMT_BulkImportBatch.termRuleError)
+ *  DMT_Amount_Not_Negative                                            |
+ *  Apex DMT_Line_Helper.validateRiskLineTermContinuity on the save    | rowSaveError (Apex DMT_BulkImportBatch
+ *  that sends a line to Draft                                         | .withoutBrokenTermContinuity)
+ *
+ * CIBGLOBALD-5228 - Rules a load cannot break, not copied: DMT_Risk_Line_Term__c validateFormat* rules (they only check a
+ * changed value, and the load always inserts the terms), Singular_Consumption_Date (DMT_Singular__c is not a file column),
+ * Line_Id_Null (the load needs Line_Id__c), AvoidEditNotDraft of the products (inserted, never edited) and of the line (the
+ * load saves such a change through Draft).
  *
  * NOT copied on purpose: rules the load itself relies on skipping with DMT_Line_God (the screen only opens with it):
  * validation rules NotBackFromApproval and DMT_NotEditCloseLine (the load sends non-Draft lines to Draft),
@@ -116,14 +132,20 @@ export function stepRuleReasons(target, profileName) {
 
 // ── Apex DMT_Line_Helper.validateRiskLineTermContinuity ──────────────────────────────────────────────────────────────
 
+// CIBGLOBALD-5228 - geographies whose Singular terms are not checked (DMT_Line_Helper.validateRiskLineTermContinuity)
+const SINGULAR_UNCHECKED_GEOGRAPHIES = ['CO', 'PE'];
+// CIBGLOBALD-5228 - a term in whole days (DMT_Line_Helper.parseTermDays, Integer.valueOf)
+const isWholeDays = text => /^[+-]?\d+$/.test(text);
+
 /**
  * Source: Apex DMT_Line_Helper.validateRiskLineTermContinuity + validateTermGroup, called by
  * DMT_Line_TriggerHandler.beforeUpdate on every status change of the line, no bypass. The Risk Line Terms of the line
- * (as they will be once saved), grouped by DMT_Risk_Type__c (blank type skipped), in their order (the Apex query has no
- * ORDER BY: insertion order): no repeated Init-End pair, every term with Init and End Term, End after Init, no partial
- * overlap, each term starting where the previous one ends. Returns the first problem, or ''.
+ * (as they will be once saved), grouped by DMT_Risk_Type__c (blank type skipped; Singular skipped on CO and PE lines),
+ * sorted by Init Term (terms not in whole days last, sortTermsByInit): no repeated Init-End pair, every term with Init
+ * and End Term in whole days, End after Init, no partial overlap, each term starting where the previous one ends.
+ * Returns the first problem, or ''.
  */
-export function termContinuityError(terms) {
+export function termContinuityError(terms, geography) { // CIBGLOBALD-5228
     const byType = new Map();
     terms.forEach(term => {
         const type = valueText(termValue(term, 'DMT_Risk_Type__c'));
@@ -131,7 +153,12 @@ export function termContinuityError(terms) {
         if (!byType.has(type)) byType.set(type, []);
         byType.get(type).push({ init: termDays(termValue(term, 'DMT_Init_Term__c')), end: termDays(termValue(term, 'DMT_End_Term__c')) });
     });
-    for (const [type, list] of byType) {
+    const lineGeography = valueText(geography).toUpperCase(); // CIBGLOBALD-5228
+    for (const [type, unsorted] of byType) {
+        // CIBGLOBALD-5228 - Singular terms of CO and PE lines are not checked; the terms in Init Term order
+        if (type.toUpperCase() === 'SINGULAR' && SINGULAR_UNCHECKED_GEOGRAPHIES.includes(lineGeography)) continue;
+        const sortValue = t => (isWholeDays(t.init) ? Number(t.init) : Number.MAX_SAFE_INTEGER);
+        const list = unsorted.map((t, idx) => ({ t, idx })).sort((a, b) => sortValue(a.t) - sortValue(b.t) || a.idx - b.idx).map(x => x.t);
         // validateTermGroup, rule 4 in its comments: repeated Init-End
         const seen = new Set();
         for (const t of list) {
@@ -142,12 +169,15 @@ export function termContinuityError(terms) {
             const current = list[i];
             // rule 1 (first term with Init and End Term) and empty intervals
             if (current.init === '' || current.end === '') return `${type} terms: a term without Init or End Term`;
+            // CIBGLOBALD-5228 - a term not in whole days (invalidTermFormatMessage)
+            if (!isWholeDays(current.init) || !isWholeDays(current.end)) return `${type} terms: ${current.init}-${current.end} is not in whole days`;
             // End must be greater than Init
             if (Number(current.end) <= Number(current.init)) return `${type} terms: ${current.init}-${current.end} does not end after it starts`;
             // rule 5: partial overlap with any later term
             for (let j = i + 1; j < list.length; j++) {
                 const other = list[j];
                 if (other.init === '' || other.end === '') return `${type} terms: a term without Init or End Term`;
+                if (!isWholeDays(other.init) || !isWholeDays(other.end)) return `${type} terms: ${other.init}-${other.end} is not in whole days`; // CIBGLOBALD-5228
                 if (Number(current.init) < Number(other.end) && Number(other.init) < Number(current.end) && current.end !== other.init) {
                     return `${type} terms: ${current.init}-${current.end} overlaps ${other.init}-${other.end}`;
                 }
@@ -162,8 +192,8 @@ export function termContinuityError(terms) {
 }
 
 // termContinuityError as a list of reasons with its source
-export function termContinuityReasons(terms) {
-    const error = termContinuityError(terms);
+export function termContinuityReasons(terms, geography) { // CIBGLOBALD-5228
+    const error = termContinuityError(terms, geography); // CIBGLOBALD-5228
     return error ? [reason(error, 'Apex DMT_Line_Helper.validateRiskLineTermContinuity (DMT_Line_TriggerHandler.beforeUpdate)', error)] : [];
 }
 
@@ -363,9 +393,16 @@ const SAVE_SOURCE = 'Apex DMT_BulkImportBatch.buildUnit (buildLine, putValue, ch
 const TERM_DAY_FIELDS = ['DMT_Init_Term__c', 'DMT_End_Term__c'];
 
 // DMT_BulkImportBatch.parseDateValue: dd/mm/yyyy (three whole numbers) or yyyy-mm-dd in the first 10 characters
-const isFileDate = text => (text.includes('/')
-    ? text.split('/').length === 3 && text.split('/').every(part => /^\d+$/.test(part))
-    : /^\d{4}-\d{1,2}-\d{1,2}$/.test(text.substring(0, 10)));
+// CIBGLOBALD-5228 - and a real calendar date from 01/01/1700 to 31/12/4000 (DATE_MIN_YEAR, DATE_MAX_YEAR), the dates a
+// Salesforce Date field stores
+const isFileDate = text => {
+    const dayFirst = text.includes('/');
+    const parts = dayFirst ? text.split('/') : text.substring(0, 10).split('-');
+    if (parts.length !== 3 || !parts.every(part => /^\d+$/.test(part))) return false;
+    const [year, month, day] = (dayFirst ? [parts[2], parts[1], parts[0]] : parts).map(Number);
+    return year >= 1700 && year <= 4000 && month >= 1 && month <= 12
+        && day >= 1 && day <= new Date(Date.UTC(year, month, 0)).getUTCDate();
+};
 // DMT_BulkImportBatch.parseDecimal: Decimal.valueOf with every comma read as a decimal point
 const isFileNumber = text => /^[+-]?(\d+(\.\d*)?|\.\d+)([eE][+-]?\d+)?$/.test(text.replace(/,/g, '.'));
 const FILE_FLAGS = ['true', '1', 'yes', 'false', '0', 'no'];
@@ -375,8 +412,8 @@ const fileValueError = (field, type, value) => {
     const text = valueText(value);
     if (text === '') return null;
     if (type === 'date' && !isFileDate(text)) {
-        return { message: `${field}: invalid date ${text} (expected yyyy-mm-dd or dd/mm/yyyy).`,
-                 short: `${field} ${text} is not a date (yyyy-mm-dd or dd/mm/yyyy)` };
+        return { message: `${field}: invalid date ${text} (expected a date from 01/01/1700 to 31/12/4000, as yyyy-mm-dd or dd/mm/yyyy).`, // CIBGLOBALD-5228
+                 short: `${field} ${text} is not a valid date (dd/mm/yyyy, up to 31/12/4000)` }; // CIBGLOBALD-5228
     }
     if (type === 'number' && !isFileNumber(text)) {
         return { message: `${field}: invalid number ${text}.`, short: `${field} ${text} is not a number` };
@@ -388,12 +425,98 @@ const fileValueError = (field, type, value) => {
     return null;
 };
 
-// The first typed column of a file row whose value does not save (columns in the row only; skip = columns not checked)
-const firstValueError = (row, typeByField, skip) => {
-    for (const field of Object.keys(typeByField || {})) {
+// CIBGLOBALD-5228 - DMT_BulkImportBatch.putValue: a restricted picklist saves one of its values (any case), a text no
+// longer than its field; blank always saves
+const textLimitError = (field, value, maxLength, picklist) => {
+    const text = valueText(value);
+    if (text === '') return null;
+    if (picklist && !picklist.some(v => v.toUpperCase() === text.toUpperCase())) {
+        return { message: `${field}: invalid value ${text} (not a value of its picklist).`, short: `${field} ${text} is not a value of its list` };
+    }
+    if (!picklist && maxLength && text.length > maxLength) {
+        return { message: `${field}: text of ${text.length} characters, longer than the ${maxLength} the field holds.`,
+                 short: `${field} has ${text.length} characters, the field holds ${maxLength}` };
+    }
+    return null;
+};
+
+// The first column of a file row whose value does not save (columns in the row only; skip = columns not checked):
+// typed columns, then the text limits. table = line, rlt or lpi (keys of fileValueRules)
+const firstValueError = (row, table, rules, skip) => { // CIBGLOBALD-5228
+    const typeByField = (rules.fieldTypes || {})[table] || {};
+    const lengths   = (rules.maxLengths || {})[table] || {}; // CIBGLOBALD-5228
+    const picklists = (rules.picklistValues || {})[table] || {}; // CIBGLOBALD-5228
+    const fields = [...new Set([...Object.keys(typeByField), ...Object.keys(picklists), ...Object.keys(lengths)])]; // CIBGLOBALD-5228
+    for (const field of fields) {
         if (!(field in row) || (skip && skip(field))) continue;
-        const error = fileValueError(field, typeByField[field], row[field]);
+        const error = (typeByField[field] ? fileValueError(field, typeByField[field], row[field]) : null)
+            || textLimitError(field, row[field], lengths[field], picklists[field]); // CIBGLOBALD-5228
         if (error) return error;
+    }
+    return null;
+};
+
+// ── CIBGLOBALD-5228 - Validation rules a load can break, checked before Process ───────────────────────────────────────
+
+/**
+ * CIBGLOBALD-5228 - Source: flow DMT_BeforeCreateLine (before save, on update only, decision
+ * Booking_Unit_Risk_Analyst_Correct_Entific) and validation rule DMT_Line__c.Incorrect_Booking_unit_risk_analyst: the
+ * update of a line with a Booking Unit Risk Analyst is rejected when its Booking_Geography__c differs from the analyst's
+ * DMT_Entific__c (case sensitive). analyst = { entific } of the line in Salesforce, null without analyst. Reason or null.
+ */
+export function bookingAnalystReason(geography, analyst) {
+    if (!analyst) return null;
+    const lineGeography = valueText(geography);
+    const entific = valueText(analyst.entific);
+    return lineGeography === entific ? null
+        : reason(`Booking_Geography__c ${lineGeography} differs from the entific ${entific} of the Booking Unit Risk Analyst of the line (rule Incorrect_Booking_unit_risk_analyst).`,
+                 'Flow DMT_BeforeCreateLine > decision Booking_Unit_Risk_Analyst_Correct_Entific + validation rule DMT_Line__c.Incorrect_Booking_unit_risk_analyst',
+                 `Booking_Geography__c ${lineGeography} differs from the entific ${entific} of the line's Booking Unit Risk Analyst`);
+}
+
+/**
+ * CIBGLOBALD-5228 - Source: validation rules of DMT_Line__c (Setup > Object Manager > DMT Line > Validation Rules)
+ * Dates_In_Line, Name_Line_Test, DMT_Amount_Positive, LastLevelIdBlankWhenAmountFilled (not on Treasury lines), and on an
+ * update bookingAnalystReason. saved(field) = the value the line has once saved. Same checks in Apex
+ * DMT_BulkImportBatch.lineRuleError. Reason or null.
+ */
+export function lineRuleError(saved, isTreasury, analyst) {
+    const start = valueText(saved('Start_Date__c')) === '' ? '' : normaliseValue('date', saved('Start_Date__c'));
+    const end   = valueText(saved('End_Date__c')) === '' ? '' : normaliseValue('date', saved('End_Date__c'));
+    if (start && end && end < start) {
+        return reason(`End_Date__c ${end} is before Start_Date__c ${start} (rule Dates_In_Line: the end date must be the same as or later than the start date).`,
+                      'Validation rule DMT_Line__c.Dates_In_Line', `End_Date__c ${end} is before Start_Date__c ${start}`);
+    }
+    if (valueText(saved('Name')) === 'Line') {
+        return reason('Name cannot be Line (rule Name_Line_Test).', 'Validation rule DMT_Line__c.Name_Line_Test', 'Name cannot be Line');
+    }
+    const amount = amountOf(saved('Amount__c'));
+    if (amount !== null && amount < 0) {
+        return reason(`the line amount ${amount} is negative (rule DMT_Amount_Positive).`, 'Validation rule DMT_Line__c.DMT_Amount_Positive',
+                      `the line amount ${amount} is negative`);
+    }
+    if (amount !== null && !Number.isNaN(amount) && !isTreasury && valueText(saved('DMT_LastLevelId__c')) === '') {
+        return reason('DMT_LastLevelId__c is required when the line has an amount (rule LastLevelIdBlankWhenAmountFilled).',
+                      'Validation rule DMT_Line__c.LastLevelIdBlankWhenAmountFilled', 'the line has an amount but no DMT_LastLevelId__c');
+    }
+    return bookingAnalystReason(saved('Booking_Geography__c'), analyst);
+}
+
+/**
+ * CIBGLOBALD-5228 - Source: validation rules of DMT_Risk_Line_Term__c ValidateCorrectTerms (End Term below Init Term, both
+ * numbers) and DMT_Amount_Not_Negative. Same checks in Apex DMT_BulkImportBatch.termRuleError. { message, short } or null.
+ */
+const termRuleError = term => {
+    const init = termDays(termValue(term, 'DMT_Init_Term__c'));
+    const end  = termDays(termValue(term, 'DMT_End_Term__c'));
+    const isNumber = text => text !== '' && !Number.isNaN(Number(text));
+    if (isNumber(init) && isNumber(end) && Number(end) < Number(init)) {
+        return { message: `DMT_End_Term__c ${end} is lower than DMT_Init_Term__c ${init} (rule ValidateCorrectTerms).`,
+                 short: `End Term ${end} is lower than Init Term ${init}` };
+    }
+    const amount = amountOf(termValue(term, 'DMT_Amount__c'));
+    if (amount !== null && amount < 0) {
+        return { message: `DMT_Amount__c ${amount} is negative (rule DMT_Amount_Not_Negative).`, short: `amount ${amount} is negative` };
     }
     return null;
 };
@@ -415,16 +538,19 @@ const termDayError = (term, termDayValues) => {
  * error it finds, in this order: the line columns (putValue: dates, numbers, checkboxes), the client (buildLine: a new line,
  * or a file with the Client_Code__c column, needs a code that is a customer or group code), then each Risk Line Term
  * (putValue, checkTermDays) and each Line Product Item (putValue). Returns that error as a reason, or null.
- * @param line { row, isNewLine, clientFound(code) } or null when the line itself is not saved (No Changes);
- *        rlt / lpi = the product rows the load sends for the line (null when not loaded); rules = getStatusContext
- *        fileValueRules ({ fieldTypes: { line, rlt, lpi }, termDays })
+ * CIBGLOBALD-5228 - Then the org rules of the saved line (lineRuleError) and of each term (termRuleError), and last the
+ * term check of the trigger when the save sends the line to Draft (DMT_BulkImportBatch.withoutBrokenTermContinuity).
+ * @param line { row, isNewLine, clientFound(code), saved(field), isTreasury, analyst, toDraftTerms } or null when the line
+ *        itself is not saved (No Changes); toDraftTerms = the terms the line has once saved when the save sends it to
+ *        Draft, else null; rlt / lpi = the product rows the load sends for the line (null when not loaded);
+ *        rules = getStatusContext fileValueRules ({ fieldTypes: { line, rlt, lpi }, termDays, maxLengths, picklistValues })
  */
 export function rowSaveError(line, rlt, lpi, rules) {
     if (!rules || !rules.fieldTypes) return null;
     const asReason = (error, prefix, shortPrefix) => reason(`${prefix}${error.message}`, SAVE_SOURCE, `${shortPrefix}${error.short}`);
     if (line) {
         const keepWhenBlank = field => ['First_Breakclause__c', 'Breakclause_Frequency__c'].includes(field) && valueText(line.row[field]) === '';
-        const error = firstValueError(line.row, rules.fieldTypes.line, keepWhenBlank);
+        const error = firstValueError(line.row, 'line', rules, keepWhenBlank); // CIBGLOBALD-5228
         if (error) return asReason(error, '', '');
         if ('Client_Code__c' in line.row || line.isNewLine) {
             const code = valueText(line.row.Client_Code__c);
@@ -437,14 +563,33 @@ export function rowSaveError(line, rlt, lpi, rules) {
                               `client code ${code} was not found`);
             }
         }
+        const ruleError = lineRuleError(line.saved, line.isTreasury, line.analyst); // CIBGLOBALD-5228
+        if (ruleError) return ruleError;
     }
     for (const term of rlt || []) {
-        const error = firstValueError(term, rules.fieldTypes.rlt) || termDayError(term, rules.termDays);
+        const error = productRowError('rlt', term, rules); // CIBGLOBALD-5228
         if (error) return asReason(error, 'Risk Line Term: ', 'Risk Line Term ');
     }
     for (const item of lpi || []) {
-        const error = firstValueError(item, rules.fieldTypes.lpi);
+        const error = productRowError('lpi', item, rules); // CIBGLOBALD-5228
         if (error) return asReason(error, 'Line Product Item: ', 'Line Product Item ');
     }
+    // CIBGLOBALD-5228 - the save that sends the line to Draft runs the term check of the trigger
+    const continuity = line && line.toDraftTerms ? termContinuityError(line.toDraftTerms, line.saved('Booking_Geography__c')) : '';
+    if (continuity) {
+        return reason(`${continuity} (checked when the load sends the line to Draft).`,
+                      'Apex DMT_Line_Helper.validateRiskLineTermContinuity (DMT_Line_TriggerHandler.beforeUpdate, on the save to Draft)',
+                      `${continuity}, checked when the load sends the line to Draft`);
+    }
     return null;
+}
+
+/**
+ * CIBGLOBALD-5228 - The error of one product row of the file (zone rlt or lpi), the same checks rowSaveError makes for the
+ * products of a line, so the products table says which row stops its line. Returns { message, short } or null.
+ */
+export function productRowError(zone, row, rules) {
+    if (!rules || !rules.fieldTypes) return null;
+    if (zone === 'rlt') return firstValueError(row, 'rlt', rules) || termDayError(row, rules.termDays) || termRuleError(row);
+    return firstValueError(row, 'lpi', rules);
 }
