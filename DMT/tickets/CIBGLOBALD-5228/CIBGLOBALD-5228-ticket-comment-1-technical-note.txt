@@ -1,0 +1,33 @@
+CIBGLOBALD-5228 - Nota técnica
+
+Qué se ha hecho
+- Configuration > Bulk Import admite cargas de cientos de Lines con sus Risk Line Terms y Line Product Items sin bloquear la pantalla: con 1.200 Lines cada fichero se carga en 1-2 segundos y el Process termina en menos de 3 minutos.
+- Límites por carga: 2.000 Lines, 10.000 filas por fichero de productos y un tamaño máximo del envío (3.500 KB). Si se supera, la pantalla lo indica al cargar el fichero y Process queda deshabilitado con el motivo.
+- Cada tabla muestra todas las filas, 100 a la vez y 100 más al hacer scroll, con columnas Row (fila del fichero), Status y Reason. Los Status son los mismos antes y después de Process: New, Will Update, No Changes, Will Not Be Created, Will Not Be Updated y después Created, Updated, No Changes, Not Created, Not Updated (productos: New, Will Be Deleted, Kept y después Created, Deleted, Kept).
+- Pills por Status que filtran la tabla, pill With warnings (celda naranja: owner no activo, Name cortado a 50 caracteres, Line que no cambia de estado), búsqueda en cualquier columna y orden por cualquier columna al pulsar su cabecera.
+- Las reglas de la org se comprueban antes de Process: cada fila que se va a rechazar sale en rojo con el motivo (fechas, importes, Last Level, Booking Unit Risk Analyst, términos de riesgo, valores de picklist, longitud de los textos, cliente). En el Process una Line incorrecta ya no hace fallar a las demás de su bloque.
+- Un solo botón Download descarga los errores y avisos de las tres tablas (columna Type: Error o Warning).
+- Owner: un DMT_ID_User__c no activo o no encontrado nunca rechaza la Line. Una Line nueva queda con el usuario que hace la carga y una existente mantiene su owner, con aviso naranja. Un usuario activo distinto sí cambia el owner.
+- Line_Id__c se compara sin distinguir mayúsculas. Un Line ID repetido en el fichero no se carga (ninguna de sus filas) y uno usado por varias Lines en Salesforce se rechaza.
+- Al terminar el Process aparece el toast Import finished. Las zonas de carga quedan cerradas hasta pulsar Start Over.
+
+Componentes
+- dmt_bulk_import (LWC): estado calculado una vez por cambio de la carga (_memo), tablas paginadas (TABLE_PAGE_ROWS = 100), límites MAX_LOAD_LINES, MAX_PRODUCT_ROWS y MAX_PROCESS_JSON_CHARS, pills, búsqueda, orden por columna, avisos y descarga.
+- bulkImportRules.js (LWC): las reglas de la org que se comprueban en la vista previa (Dates_In_Line, Name_Line_Test, DMT_Amount_Positive, LastLevelIdBlankWhenAmountFilled, Incorrect_Booking_unit_risk_analyst, ValidateCorrectTerms, DMT_Amount_Not_Negative, continuidad de términos).
+- DMT_BulkImportBatch (Apex class): lee la carga en start, 10 Lines por transacción, comprueba las mismas reglas antes de guardar, evento DMT_BulkImportProgress__e por bloque con sus filas fallidas, reintento Line a Line solo si cabe en los límites.
+- DMT_BulkImportController (Apex class): processImport sin conversión previa del JSON, getExistingLines sin LIMIT, nuevo getActiveUserIds.
+- DMT_Line_Helper (Apex class): validateTermGroup pasa a public para que el batch compruebe los términos de una Line que la carga envía a Draft.
+- Test classes: DMT_BulkImportBatch_Test, DMT_BulkImportController_Test. En el despliegue ejecutar también DMT_BulkImportOuParticipantsBatch_Test para la cobertura de DMT_BulkImportController.
+
+Dato a tener en cuenta
+- DMT_Init_Term__c y DMT_End_Term__c (Risk Line Term) son picklists de días (0, 30, 90, 180, 365... 1825, 2190, 2555, 2920, 3285, 3650...). Valores como 1826, 2922 o 3652 no existen: la fila sale en rojo con el motivo y la Line no se guarda.
+- Una Line existente cuyo Booking_Geography__c es distinto del DMT_Entific__c de su Booking Unit Risk Analyst no se puede actualizar (flow DMT_BeforeCreateLine y validation rule Incorrect_Booking_unit_risk_analyst): sale en rojo con ese motivo.
+
+Cómo probar
+1. Configuration > Bulk Import, Line Type Line Treasury.
+2. Cargar un fichero de Lines de varios cientos de filas, después los de Risk Line Terms y Line Product Items: la pantalla responde, cada tabla muestra 100 filas y carga más al hacer scroll.
+3. Revisar las filas en rojo (Will Not Be Created) y su Reason; pulsar las pills, With warnings, buscar un valor de cualquier columna y pulsar cabeceras para ordenar.
+4. Pulsar Download y revisar la columna Type.
+5. Process: al terminar aparece Import finished, cada fila tiene Created / Not Created con su motivo y las Lines en rojo antes del Process son las que no se guardan.
+6. Cargar de nuevo el mismo fichero de Lines: las Lines guardadas salen como No Changes.
+7. Cargar un fichero de más de 2.000 Lines: no se carga y el mensaje indica el máximo.

@@ -1,6 +1,7 @@
 /**
  * @description Tests of DMT_BulkImportBatch. CIBGLOBALD-4851: products replacement, client codes, status rules (through
- * Draft and back), value checks and events.
+ * Draft and back), value checks and events. CIBGLOBALD-5228: JSON load, failed rows per chunk, line by line retry,
+ * error list that fits the event, org rules checked before the save.
  */
 @isTest
 public class DMT_BulkImportBatch_Test {
@@ -481,6 +482,271 @@ public class DMT_BulkImportBatch_Test {
         Assert.isTrue(processEnd.Errors_JSON__c.contains('DMT_Init_Term__c: invalid value 2026-01-01'), 'The reason is reported');
     }
 
+    // CIBGLOBALD-5228 - a load sent as JSON (DMT_BulkImportController.processImport) is read in start; each chunk event
+    // carries the failed rows of that chunk, the final event all of them
+    @isTest
+    static void testJsonLoadReportsFailedRowsPerChunk() {
+        List<Map<String, Object>> loadUnits = units(new List<Map<String, Object>>{
+            buildLineRow('TESTLIN021', 'Json Line Valid', CUSTOMER_CODE, 'ES'),
+            buildLineRow('TESTLIN022', 'Json Line Unknown Client', 'NONEXISTENT_CLIENT', 'ES')
+        });
+
+        Test.startTest();
+            Database.executeBatch(new DMT_BulkImportBatch(JSON.serialize(loadUnits), 'job-test-021', 'TreasurySettlement'),
+                                  DMT_BulkImportBatch.UNITS_PER_CHUNK);
+        Test.stopTest();
+
+        Assert.areEqual(1, [SELECT COUNT() FROM DMT_Line__c WHERE Line_Id__c = 'TESTLIN021' WITH SYSTEM_MODE], 'The valid line of the JSON load is created');
+        Assert.areEqual(0, [SELECT COUNT() FROM DMT_Line__c WHERE Line_Id__c = 'TESTLIN022' WITH SYSTEM_MODE], 'The line whose client is not found is not created');
+        List<DMT_BulkImportProgress__e> progress = new List<DMT_BulkImportProgress__e>();
+        DMT_BulkImportProgress__e processEnd;
+        for (DMT_BulkImportProgress__e evt : DMT_BulkImportBatch.publishedEvents) {
+            if (evt.Phase__c != DMT_BulkImportBatch.IMPORT_TYPE_PROCESS) continue;
+            if (evt.Status__c == DMT_BulkImportBatch.EVENT_COMPLETED) processEnd = evt;
+            else progress.add(evt);
+        }
+        Assert.areEqual(2, progress.size(), 'One event at the start and one per chunk');
+        Assert.areEqual(2, progress[0].Total__c, 'The start event counts the units read from the JSON');
+        Assert.areEqual('[]', progress[0].Errors_JSON__c, 'The start event has no failed row');
+        List<Object> chunkErrors = (List<Object>) JSON.deserializeUntyped(progress[1].Errors_JSON__c);
+        Assert.areEqual(1, chunkErrors.size(), 'The chunk event carries its failed row');
+        Assert.areEqual('TESTLIN022', ((Map<String, Object>) chunkErrors[0]).get('id'), 'The failed row is the line with the unknown client');
+        Assert.areEqual(1, processEnd.Error_Count__c, 'The final event counts the failed row');
+        Assert.isTrue(processEnd.Errors_JSON__c.contains('TESTLIN022'), 'The final event lists the failed row');
+    }
+
+    // CIBGLOBALD-5228 - a chunk whose save fails is saved again line by line: the other lines are saved and the line the
+    // org rejects is reported with the org message. The failure is one the load does not check before the save: a Line
+    // ID longer than the 100 characters Line_Id__c holds.
+    @isTest
+    static void testChunkSaveFailureIsRetriedLineByLine() {
+        String tooLongLineId = 'TESTLIN024'.rightPad(101, 'X');
+        Map<String, Object> invalidLineId = buildLineRow(tooLongLineId, 'Line Id Too Long', CUSTOMER_CODE, 'ES');
+        List<Map<String, Object>> loadUnits = units(new List<Map<String, Object>>{
+            buildLineRow('TESTLIN023', 'Valid In Failed Chunk', CUSTOMER_CODE, 'ES'), invalidLineId
+        });
+
+        Test.startTest();
+            Database.executeBatch(new DMT_BulkImportBatch(loadUnits, 'job-test-023', 'TreasurySettlement'), DMT_BulkImportBatch.UNITS_PER_CHUNK);
+        Test.stopTest();
+
+        Assert.areEqual(1, [SELECT COUNT() FROM DMT_Line__c WHERE Line_Id__c = 'TESTLIN023' WITH SYSTEM_MODE], 'The valid line of the chunk is saved');
+        Assert.areEqual(0, [SELECT COUNT() FROM DMT_Line__c WHERE Line_Id__c LIKE 'TESTLIN024%' WITH SYSTEM_MODE], 'The line the org rejects is not saved'); // CIBGLOBALD-5228
+        DMT_BulkImportProgress__e processEnd = DMT_BulkImportBatch.publishedEvents[0];
+        for (DMT_BulkImportProgress__e evt : DMT_BulkImportBatch.publishedEvents) {
+            if (evt.Phase__c == DMT_BulkImportBatch.IMPORT_TYPE_PROCESS && evt.Status__c == DMT_BulkImportBatch.EVENT_COMPLETED) {
+                processEnd = evt;
+            }
+        }
+        Assert.areEqual(1, processEnd.Success_Count__c, 'One line saved');
+        Assert.areEqual(1, processEnd.Error_Count__c, 'One line rejected');
+        Assert.isTrue(processEnd.Errors_JSON__c.contains('TESTLIN024'), 'The rejected line is reported');
+    }
+
+    // CIBGLOBALD-5228 - an error list larger than the event field keeps whole entries (valid JSON); a small one is kept whole
+    @isTest
+    static void testErrorsJsonThatFitsKeepsWholeEntries() {
+        List<Map<String, Object>> errors = new List<Map<String, Object>>();
+        for (Integer i = 0; i < 2000; i++) {
+            errors.add(new Map<String, Object>{ 'row' => i + 2, 'id' => 'TESTLIN' + i, 'label' => 'Line ' + i,
+                                                'message' => 'Client_Code__c ES0182000000000 was not found as a customer code or a group code.' });
+        }
+
+        Test.startTest();
+            String large = DMT_BulkImportBatch.errorsJsonThatFits(errors);
+            String small = DMT_BulkImportBatch.errorsJsonThatFits(new List<Map<String, Object>>{ errors[0] });
+        Test.stopTest();
+
+        Assert.isTrue(large.length() <= DMT_BulkImportBatch.ERRORS_JSON_MAX, 'The JSON fits the event field');
+        List<Object> kept = (List<Object>) JSON.deserializeUntyped(large);
+        Assert.isTrue(kept.size() > 0 && kept.size() < errors.size(), 'Only the entries that fit are kept');
+        Assert.areEqual('TESTLIN0', ((Map<String, Object>) kept[0]).get('id'), 'The first entries are kept');
+        Assert.areEqual(1, ((List<Object>) JSON.deserializeUntyped(small)).size(), 'A list that fits is kept whole');
+        Assert.areEqual('[]', DMT_BulkImportBatch.errorsJsonThatFits(null), 'No list is an empty list');
+    }
+
+    // CIBGLOBALD-5228 - the line by line retry tries a line only when a save of the measured cost fits the limits
+    @isTest
+    static void testTransactionUseFitsInTransaction() {
+        Test.startTest();
+            Boolean cheapFits = new DMT_BulkImportBatch.TransactionUse(1, 1, 1).fitsInTransaction();
+            Boolean queriesDoNotFit = new DMT_BulkImportBatch.TransactionUse(Limits.getLimitQueries(), 0, 0).fitsInTransaction();
+            Boolean dmlDoNotFit = new DMT_BulkImportBatch.TransactionUse(0, Limits.getLimitDmlStatements(), 0).fitsInTransaction();
+            Boolean cpuDoesNotFit = new DMT_BulkImportBatch.TransactionUse(0, 0, Limits.getLimitCpuTime()).fitsInTransaction();
+        Test.stopTest();
+
+        Assert.isTrue(cheapFits, 'A cheap save fits');
+        Assert.isFalse(queriesDoNotFit, 'A save that would pass the SOQL limit does not fit');
+        Assert.isFalse(dmlDoNotFit, 'A save that would pass the DML limit does not fit');
+        Assert.isFalse(cpuDoesNotFit, 'A save that would pass the CPU limit does not fit');
+    }
+
+    // CIBGLOBALD-5228 - Line IDs are compared ignoring case (Line_Id__c is not case sensitive): a file line in lower case
+    // replaces the products of its Salesforce line instead of creating a second line; a Line ID on two Salesforce lines is refused
+    @isTest
+    static void testLineIdMatchIgnoresCaseAndRefusesSharedIds() {
+        DMT_Line__c line = DMT_UTIL.createLineRecord(null, new Map<Schema.SObjectField, Object>{
+            DMT_Line__c.Name => 'Case Line', DMT_Line__c.Line_Id__c => 'TESTLIN031', DMT_Line__c.DMT_Origin__c => 'BulkImport'
+        });
+        DMT_UTIL.createLineRecord(null, new Map<Schema.SObjectField, Object>{
+            DMT_Line__c.Name => 'Shared Id Line A', DMT_Line__c.Line_Id__c => 'TESTLIN032', DMT_Line__c.DMT_Origin__c => 'BulkImport'
+        });
+        DMT_UTIL.createLineRecord(null, new Map<Schema.SObjectField, Object>{
+            DMT_Line__c.Name => 'Shared Id Line B', DMT_Line__c.Line_Id__c => 'TESTLIN032', DMT_Line__c.DMT_Origin__c => 'BulkImport'
+        });
+        Map<String, Object> lowerCase = buildUnit(new Map<String, Object>{ 'Line_Id__c' => 'testlin031' }, false,
+            new List<Object>{ buildTermFileRow('Derivatives', '100000', '0', '365') }, new List<Object>());
+        Map<String, Object> sharedId = buildUnit(new Map<String, Object>{ 'Line_Id__c' => 'TESTLIN032' }, false,
+            new List<Object>{ buildTermFileRow('Derivatives', '200000', '0', '365') }, new List<Object>());
+
+        Test.startTest();
+            Database.executeBatch(new DMT_BulkImportBatch(new List<Map<String, Object>>{ lowerCase, sharedId }, 'job-test-031', 'TreasurySettlement'),
+                                  DMT_BulkImportBatch.UNITS_PER_CHUNK);
+        Test.stopTest();
+
+        Assert.areEqual(1, [SELECT COUNT() FROM DMT_Line__c WHERE Line_Id__c = 'TESTLIN031' WITH SYSTEM_MODE], 'No second line for the same Line ID in lower case');
+        Assert.areEqual(1, [SELECT COUNT() FROM DMT_Risk_Line_Term__c WHERE DMT_Line__c = :line.Id WITH SYSTEM_MODE], 'The products go to the Salesforce line');
+        Assert.areEqual(0, [SELECT COUNT() FROM DMT_Risk_Line_Term__c WHERE DMT_Line__r.Line_Id__c = 'TESTLIN032' AND DMT_Amount__c = 200000 WITH SYSTEM_MODE],
+                        'The products of a Line ID on two Salesforce lines are not saved');
+        DMT_BulkImportProgress__e processEnd = DMT_BulkImportBatch.publishedEvents[0];
+        for (DMT_BulkImportProgress__e evt : DMT_BulkImportBatch.publishedEvents) {
+            if (evt.Phase__c == DMT_BulkImportBatch.IMPORT_TYPE_PROCESS && evt.Status__c == DMT_BulkImportBatch.EVENT_COMPLETED) {
+                processEnd = evt;
+            }
+        }
+        Assert.areEqual(1, processEnd.Error_Count__c, 'The shared Line ID is refused');
+        Assert.isTrue(processEnd.Errors_JSON__c.contains('used by more than one line in Salesforce'), 'The reason is reported');
+    }
+
+    // CIBGLOBALD-5228 - a file date is a real calendar date Salesforce stores (01/01/1700 to 31/12/4000), else the row is rejected
+    @isTest
+    static void testParseDateValueAcceptsOnlyStorableDates() {
+        Test.startTest();
+            Date dayFirst = DMT_BulkImportBatch.parseDateValue('31/12/2027');
+            Date isoDate = DMT_BulkImportBatch.parseDateValue('2027-12-31');
+            Date lastStorable = DMT_BulkImportBatch.parseDateValue('31/12/4000');
+            Date farFuture = DMT_BulkImportBatch.parseDateValue('31/12/9999');
+            Date notInMonth = DMT_BulkImportBatch.parseDateValue('31/02/2026');
+            Date beforeMin = DMT_BulkImportBatch.parseDateValue('1699-12-31');
+            Date notADate = DMT_BulkImportBatch.parseDateValue('next year');
+        Test.stopTest();
+
+        Assert.areEqual(Date.newInstance(2027, 12, 31), dayFirst, 'dd/mm/yyyy date');
+        Assert.areEqual(Date.newInstance(2027, 12, 31), isoDate, 'yyyy-mm-dd date');
+        Assert.areEqual(Date.newInstance(4000, 12, 31), lastStorable, 'The last date Salesforce stores');
+        Assert.isNull(farFuture, '31/12/9999 is past the last date Salesforce stores');
+        Assert.isNull(notInMonth, 'February has no day 31');
+        Assert.isNull(beforeMin, 'Before the first date Salesforce stores');
+        Assert.isNull(notADate, 'Text is not a date');
+    }
+
+    // CIBGLOBALD-5228 - a line that breaks a copied org rule is rejected before the save with the rule in its message (the
+    // org message would not name it), and the valid line of the same chunk is saved
+    @isTest
+    static void testProcessRejectsRuleBreakingLinesBeforeSave() {
+        Map<String, Object> valid = buildLineRow('TESTLIN040', 'Valid Lower Case Currency', CUSTOMER_CODE, 'ES');
+        valid.put('CurrencyIsoCode', 'eur');
+        Map<String, Object> endBeforeStart = buildLineRow('TESTLIN041', 'End Before Start', CUSTOMER_CODE, 'ES');
+        endBeforeStart.put('Start_Date__c', '2027-01-01');
+        endBeforeStart.put('End_Date__c', '2026-01-01');
+        Map<String, Object> nameLine = buildLineRow('TESTLIN042', 'Line', CUSTOMER_CODE, 'ES');
+        Map<String, Object> codeTooLong = buildLineRow('TESTLIN043', 'Status Code Too Long', CUSTOMER_CODE, 'ES');
+        codeTooLong.put('g_line_status_type__c', 'CWCWCW');
+        Map<String, Object> badCurrency = buildLineRow('TESTLIN044', 'Unknown Currency', CUSTOMER_CODE, 'ES');
+        badCurrency.put('CurrencyIsoCode', 'XXX');
+        Map<String, Object> negativeAmount = buildLineRow('TESTLIN047', 'Negative Amount', CUSTOMER_CODE, 'ES');
+        negativeAmount.put('DMT_Risk_Line_Term__c DMT_Amount__c', '-100');
+        List<Map<String, Object>> loadUnits = units(new List<Map<String, Object>>{
+            valid, endBeforeStart, nameLine, codeTooLong, badCurrency, negativeAmount
+        });
+        loadUnits.add(buildUnit(buildLineRow('TESTLIN045', 'End Term Below Init', CUSTOMER_CODE, 'ES'), true,
+                                new List<Object>{ buildTermFileRow('Derivatives', '100000', '365', '30') }, null));
+        loadUnits.add(buildUnit(buildLineRow('TESTLIN046', 'Negative Term Amount', CUSTOMER_CODE, 'ES'), true,
+                                new List<Object>{ buildTermFileRow('Derivatives', '-5', '0', '365') }, null));
+
+        Test.startTest();
+            Database.executeBatch(new DMT_BulkImportBatch(loadUnits, 'job-test-040', 'TreasurySettlement'), DMT_BulkImportBatch.UNITS_PER_CHUNK);
+        Test.stopTest();
+
+        List<DMT_Line__c> saved = [SELECT Line_Id__c, CurrencyIsoCode FROM DMT_Line__c WHERE Line_Id__c LIKE 'TESTLIN04%' WITH SYSTEM_MODE];
+        Assert.areEqual(1, saved.size(), 'Only the valid line is saved');
+        Assert.areEqual('EUR', saved[0].CurrencyIsoCode, 'A picklist value in another case is saved as Salesforce has it');
+        DMT_BulkImportProgress__e processEnd = processEndEvent();
+        Assert.areEqual(7, processEnd.Error_Count__c, 'Every line that breaks a rule is rejected');
+        for (String expected : new List<String>{ 'Dates_In_Line', 'Name_Line_Test', 'longer than the 5', 'XXX (not a value of its picklist)',
+                                                 'DMT_Amount_Positive', 'ValidateCorrectTerms', 'DMT_Amount_Not_Negative' }) {
+            Assert.isTrue(processEnd.Errors_JSON__c.contains(expected), 'Rejected before the save with its rule: ' + expected);
+        }
+    }
+
+    // CIBGLOBALD-5228 - an Other Products line with an amount needs DMT_LastLevelId__c, and an existing line whose
+    // Booking_Geography__c differs from the entific of its Booking Unit Risk Analyst cannot be updated
+    @isTest
+    static void testProcessRejectsLastLevelAndAnalystEntificBeforeSave() {
+        // a Risk approver (lookup filter of DMT_Booking_Unit_Risk_Analyst__c) whose entific differs from the line geography
+        DMT_Approver__c analyst = DMT_Test_DataFactory.generateApproverRisk();
+        update as system new DMT_Approver__c(Id = analyst.Id, DMT_Entific__c = 'HO');
+        DMT_UTIL.createLineRecord(customerId(), new Map<Schema.SObjectField, Object>{
+            DMT_Line__c.Name => 'Analyst Line', DMT_Line__c.Line_Id__c => 'TESTLIN049', DMT_Line__c.DMT_Origin__c => 'BulkImport',
+            DMT_Line__c.Booking_Geography__c => 'ES', DMT_Line__c.DMT_Booking_Unit_Risk_Analyst__c => analyst.Id
+        });
+        Map<String, Object> noLastLevel = buildLineRow('TESTLIN048', 'Amount Without Type Of Risk', CUSTOMER_CODE, 'ES');
+        noLastLevel.put('DMT_LastLevelId__c', '');
+        Map<String, Object> analystLine = new Map<String, Object>{ 'Line_Id__c' => 'TESTLIN049', 'DMT_Comments__c' => 'Changed' };
+
+        Test.startTest();
+            Database.executeBatch(new DMT_BulkImportBatch(units(new List<Map<String, Object>>{ noLastLevel, analystLine }), 'job-test-048', 'OtherProducts'),
+                                  DMT_BulkImportBatch.UNITS_PER_CHUNK);
+        Test.stopTest();
+
+        Assert.areEqual(0, [SELECT COUNT() FROM DMT_Line__c WHERE Line_Id__c = 'TESTLIN048' WITH SYSTEM_MODE], 'The line without type of risk is not created');
+        Assert.isNull([SELECT DMT_Comments__c FROM DMT_Line__c WHERE Line_Id__c = 'TESTLIN049' WITH SYSTEM_MODE].DMT_Comments__c,
+                      'The line whose geography differs from the analyst entific is not updated');
+        DMT_BulkImportProgress__e processEnd = processEndEvent();
+        Assert.areEqual(2, processEnd.Error_Count__c, 'Both lines are rejected');
+        Assert.isTrue(processEnd.Errors_JSON__c.contains('LastLevelIdBlankWhenAmountFilled'), 'Type of risk rule named');
+        Assert.isTrue(processEnd.Errors_JSON__c.contains('Incorrect_Booking_unit_risk_analyst'), 'Analyst entific rule named');
+    }
+
+    // CIBGLOBALD-5228 - a Proposal line the load sends to Draft runs the term check of the trigger on that save: with a
+    // repeated term it is rejected before the save and keeps its status
+    @isTest
+    static void testProcessRejectsBrokenTermContinuityOnMoveToDraft() {
+        createProposalLine('TESTLIN050');
+        Map<String, Object> unit = buildUnit(new Map<String, Object>{ 'Line_Id__c' => 'TESTLIN050', 'Name' => 'Renamed With Repeated Terms' }, true,
+            new List<Object>{ buildTermFileRow('Derivatives', '100000', '0', '365'), buildTermFileRow('Derivatives', '100000', '0', '365') }, null);
+
+        Test.startTest();
+            Database.executeBatch(new DMT_BulkImportBatch(new List<Map<String, Object>>{ unit }, 'job-test-050', 'OtherProducts'),
+                                  DMT_BulkImportBatch.UNITS_PER_CHUNK);
+        Test.stopTest();
+
+        DMT_Line__c line = [SELECT Name, Status__c FROM DMT_Line__c WHERE Line_Id__c = 'TESTLIN050' WITH SYSTEM_MODE];
+        Assert.areEqual('Proposal', line.Status__c, 'The line keeps its status');
+        Assert.areEqual('Proposal Line TESTLIN050', line.Name, 'The line is not updated');
+        DMT_BulkImportProgress__e processEnd = processEndEvent();
+        Assert.areEqual(1, processEnd.Error_Count__c, 'The line is rejected');
+        Assert.isTrue(processEnd.Errors_JSON__c.contains('checked when the load sends the line to Draft'), 'Rejected before the save');
+    }
+
+    // CIBGLOBALD-5228 - the term check skips blank risk types and the Singular terms of CO and PE lines, as the trigger does
+    @isTest
+    static void testTermContinuityErrorSkipsAsTheTrigger() {
+        List<DMT_Risk_Line_Term__c> repeatedSingular = new List<DMT_Risk_Line_Term__c>{
+            new DMT_Risk_Line_Term__c(DMT_Risk_Type__c = 'Singular', DMT_Init_Term__c = '0', DMT_End_Term__c = '365'),
+            new DMT_Risk_Line_Term__c(DMT_Risk_Type__c = 'Singular', DMT_Init_Term__c = '0', DMT_End_Term__c = '365'),
+            new DMT_Risk_Line_Term__c(DMT_Init_Term__c = '0', DMT_End_Term__c = '30')
+        };
+
+        Test.startTest();
+            String colombia = DMT_BulkImportBatch.termContinuityError(repeatedSingular, 'co');
+            String spain = DMT_BulkImportBatch.termContinuityError(repeatedSingular, 'ES');
+        Test.stopTest();
+
+        Assert.isNull(colombia, 'Singular terms of a CO line are not checked');
+        Assert.isNotNull(spain, 'Repeated Singular terms of an ES line are rejected');
+    }
+
     @isTest
     static void testEmptyRowsCompleteWithoutError() {
         Test.startTest();
@@ -518,6 +784,17 @@ public class DMT_BulkImportBatch_Test {
             'g_gbl_product_subcategory_id__c'   => '',
             'g_global_product_id__c'            => ''
         };
+    }
+
+    // CIBGLOBALD-5228 - the final event of the Process phase
+    private static DMT_BulkImportProgress__e processEndEvent() {
+        DMT_BulkImportProgress__e processEnd;
+        for (DMT_BulkImportProgress__e evt : DMT_BulkImportBatch.publishedEvents) {
+            if (evt.Phase__c == DMT_BulkImportBatch.IMPORT_TYPE_PROCESS && evt.Status__c == DMT_BulkImportBatch.EVENT_COMPLETED) {
+                processEnd = evt;
+            }
+        }
+        return processEnd;
     }
 
     // the client of the test lines (the subsidiary created in makeData)

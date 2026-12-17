@@ -78,19 +78,10 @@
     border-radius: var(--slds-g-radius-border-2, 0.25rem);
 }
 
-.result-errors-table-wrapper {
-    overflow-x: auto;
-    max-height: 300px;
-    overflow-y: auto;
-    border: var(--slds-g-sizing-border-1, 1px) solid var(--slds-g-color-border-1, #dddbda);
-    border-radius: var(--slds-g-radius-border-2, 0.25rem);
-}
-
-.results-summary {
-    display: flex;
-    align-items: center;
-    flex-wrap: wrap;
-    gap: 0.5rem;
+/* CIBGLOBALD-5228 - a products table with more rows than it draws: a fixed height, so the datatable scrolls and asks for
+   the next rows (enable-infinite-loading) */
+.preview-table-wrapper_paged {
+    height: 260px;
 }
 
 .success-badge {
@@ -174,6 +165,51 @@
     color: var(--slds-g-color-on-error-1, #fff);
     background-color: var(--slds-g-color-error-container-1, #ba0517);
     border-color: var(--slds-g-color-error-container-1, #ba0517);
+}
+
+/* CIBGLOBALD-5228 - pills and search box above a table; a pill is a button that filters the table by its status */
+.table-toolbar {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 0.5rem;
+    flex-wrap: wrap;
+}
+
+.table-search {
+    width: 16rem;
+}
+
+.status-pill {
+    cursor: pointer;
+    font-family: inherit;
+    line-height: 1.25rem;
+}
+
+.status-pill:focus {
+    outline: none;
+    box-shadow: var(--slds-g-shadow-outline-focus-1, 0 0 3px #0176d3);
+}
+
+.status-pill_selected {
+    box-shadow: 0 0 0 2px var(--slds-g-color-brand-base-50, #0176d3);
+}
+
+.status-pill_empty {
+    opacity: 0.45;
+}
+
+/* CIBGLOBALD-5228 - With warnings pill: light orange, apart from the solid orange Will Update pill */
+.status-badge-warning {
+    display: inline-flex;
+    align-items: center;
+    padding: 0.125rem 0.5rem;
+    border-radius: var(--slds-g-radius-border-pill, 0.875rem);
+    font-size: 0.75rem;
+    font-weight: 600;
+    border: var(--slds-g-sizing-border-1, 1px) solid var(--slds-g-color-warning-container-1, #dd7a01);
+    color: var(--slds-g-color-on-surface-3, #181818);
+    background-color: #fef1e5;
 }
 
 .submit-row {
