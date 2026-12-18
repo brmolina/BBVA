@@ -1,0 +1,8 @@
+CIBGLOBALD-4872 - PRO - POST-DEPLOYMENT
+
+1. Open Setup > Process Automation > Flows.
+2. In the search box of the list, type DMT Bulk Request Item Cleanup.
+3. If the Active column of DMT Bulk Request Item Cleanup is checked, stop: no further steps.
+4. Click DMT Bulk Request Item Cleanup to open it in Flow Builder.
+5. Click Activate.
+6. Go back to Setup > Process Automation > Flows, search DMT Bulk Request Item Cleanup again and check that the Active column is checked.

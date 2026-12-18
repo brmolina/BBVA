@@ -4,11 +4,14 @@
     <lightning-modal-body>
         <template lwc:if={isLoading}>
             <section class="modal-loading-state">
-                <lightning-spinner
-                    alternative-text={loadingMessage}
-                    size="medium"
-                    variant="brand">
-                </lightning-spinner>
+                <!-- CIBGLOBALD-4872 - Enhancement to existing process: the spinner sits in its own box above the text, so its overlay stays inside the modal -->
+                <div class="loading-spinner">
+                    <lightning-spinner
+                        alternative-text={loadingMessage}
+                        size="medium"
+                        variant="brand">
+                    </lightning-spinner>
+                </div>
 
                 <div class="loading-copy">
                     <p class="loading-title">{loadingMessage}</p>
@@ -275,18 +278,30 @@
     </lightning-modal-body>
 
     <lightning-modal-footer>
+        <!-- CIBGLOBALD-4872 - Enhancement to existing process: Cancel disabled while the spinner shows -->
         <lightning-button
             label="Cancel"
             variant="neutral"
+            disabled={isLoading}
             onclick={handleCancel}>
         </lightning-button>
 
+        <!-- CIBGLOBALD-4872 - Enhancement to existing process: Save also disabled when no lines are available to modify -->
         <lightning-button
             class="slds-m-left_small"
             label="Save"
             variant="brand"
-            disabled={isLoading}
+            disabled={isSaveDisabled}
             onclick={handleSave}>
+        </lightning-button>
+
+        <!-- CIBGLOBALD-4872 -->
+        <lightning-button
+            class="slds-m-left_small"
+            label={saveAndRequestLabel}
+            variant="brand"
+            disabled={isSaveDisabled}
+            onclick={handleSaveAndRequest}>
         </lightning-button>
     </lightning-modal-footer>
 </template>

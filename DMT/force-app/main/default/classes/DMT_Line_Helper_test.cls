@@ -1156,4 +1156,104 @@ Account.Name => 'Blank Group Code Account'
         Assert.isTrue(results[1].getErrors()[0].getMessage().contains('is not in a valid format'),
             'The failure must be the validation message, not a TypeException: ' + results[1].getErrors()[0].getMessage());
     }
+
+    /**
+     * Jira "Bugfix – Corregir textos y validaciones del template de Treasury Lines": the tenor continuity/overlap
+     * validation for 'Singular' risk type terms must NOT run when the Line's Booking Geography is CO or PE.
+     */
+    @isTest
+    private static void testSingularContinuityNotValidatedForCoAndPe() {
+        List<DMT_Line__c> lines = [
+            SELECT Id, Booking_Geography__c
+            FROM DMT_Line__c
+            WHERE Status__c = :DMT_Constants.DRAFT AND RecordType.DeveloperName = 'TreasurySettlement'
+            WITH SYSTEM_MODE
+            ORDER BY Line_Id__c
+            LIMIT 2
+        ];
+        Assert.areEqual(2, lines.size(), 'The test setup must create two Draft Treasury Settlement Lines');
+
+        DMT_UtilTestClass utilTest = new DMT_UtilTestClass();
+        List<DMT_Risk_Line_Term__c> gappedSingularTerms = new List<DMT_Risk_Line_Term__c>();
+        for (DMT_Line__c line : lines) {
+            gappedSingularTerms.add(utilTest.buildRiskLineTerm(new Map<Schema.SObjectField, Object>{
+                DMT_Risk_Line_Term__c.DMT_Line__c => line.Id,
+                DMT_Risk_Line_Term__c.DMT_Risk_Type__c => DMT_Constants.RSK_SINGULAR,
+                DMT_Risk_Line_Term__c.DMT_Init_Term__c => '0',
+                DMT_Risk_Line_Term__c.DMT_End_Term__c => '7'
+            }));
+            // Gap between 7 and 10 - would normally fail the continuity check.
+            gappedSingularTerms.add(utilTest.buildRiskLineTerm(new Map<Schema.SObjectField, Object>{
+                DMT_Risk_Line_Term__c.DMT_Line__c => line.Id,
+                DMT_Risk_Line_Term__c.DMT_Risk_Type__c => DMT_Constants.RSK_SINGULAR,
+                DMT_Risk_Line_Term__c.DMT_Init_Term__c => '10',
+                DMT_Risk_Line_Term__c.DMT_End_Term__c => '30'
+            }));
+        }
+        TriggerBypass.setBypass();
+        insert as system gappedSingularTerms;
+        TriggerBypass.removeBypass();
+
+        lines[0].Booking_Geography__c = 'CO';
+        lines[1].Booking_Geography__c = 'ES';
+        for (DMT_Line__c line : lines) {
+            line.Status__c = DMT_Constants.PROPOSAL;
+        }
+
+        Test.startTest();
+        List<Database.SaveResult> results = Database.update(lines, false, AccessLevel.SYSTEM_MODE);
+        Test.stopTest();
+
+        Assert.isTrue(results[0].isSuccess(),
+            'The CO Line must save even with discontinuous Singular terms, since the Singular validation must not apply: '
+                + results[0].getErrors());
+        Assert.isFalse(results[1].isSuccess(),
+            'The non-CO/PE Line must still fail the continuity check for Singular terms');
+    }
+
+    /**
+     * Jira "Bugfix – Corregir textos y validaciones del template de Treasury Lines": the continuity validation must
+     * evaluate terms in ascending Init Term order regardless of the order returned by the query.
+     */
+    @isTest
+    private static void testContinuityValidationIsOrderIndependent() {
+        DMT_Line__c line = [
+            SELECT Id
+            FROM DMT_Line__c
+            WHERE Status__c = :DMT_Constants.DRAFT AND RecordType.DeveloperName = 'TreasurySettlement'
+            WITH SYSTEM_MODE
+            ORDER BY Line_Id__c
+            LIMIT 1
+        ];
+
+        DMT_UtilTestClass utilTest = new DMT_UtilTestClass();
+        // Insert the later segment first so the default query order is NOT ascending by Init Term.
+        List<DMT_Risk_Line_Term__c> unsortedTerms = new List<DMT_Risk_Line_Term__c>{
+            utilTest.buildRiskLineTerm(new Map<Schema.SObjectField, Object>{
+                DMT_Risk_Line_Term__c.DMT_Line__c => line.Id,
+                DMT_Risk_Line_Term__c.DMT_Risk_Type__c => 'Derivatives',
+                DMT_Risk_Line_Term__c.DMT_Init_Term__c => '7',
+                DMT_Risk_Line_Term__c.DMT_End_Term__c => '30'
+            }),
+            utilTest.buildRiskLineTerm(new Map<Schema.SObjectField, Object>{
+                DMT_Risk_Line_Term__c.DMT_Line__c => line.Id,
+                DMT_Risk_Line_Term__c.DMT_Risk_Type__c => 'Derivatives',
+                DMT_Risk_Line_Term__c.DMT_Init_Term__c => '0',
+                DMT_Risk_Line_Term__c.DMT_End_Term__c => '7'
+            })
+        };
+        TriggerBypass.setBypass();
+        insert as system unsortedTerms;
+        TriggerBypass.removeBypass();
+
+        line.Status__c = DMT_Constants.PROPOSAL;
+
+        Test.startTest();
+        List<Database.SaveResult> results = Database.update(new List<DMT_Line__c>{ line }, false, AccessLevel.SYSTEM_MODE);
+        Test.stopTest();
+
+        Assert.isTrue(results[0].isSuccess(),
+            'Consecutive terms [0-7] and [7-30] must be recognized as valid regardless of insertion/query order: '
+                + results[0].getErrors());
+    }
 }

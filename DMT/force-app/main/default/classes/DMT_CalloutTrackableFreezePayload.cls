@@ -4,7 +4,7 @@
 // are invoked from callers whose transaction may already contain DML before reaching them (e.g. the
 // ApprovalChangeStep integration procedure) - a callout right there throws "uncommitted work
 // pending". Enqueuing this instead guarantees the live fetch always runs in a fresh transaction.
-public class DMT_CalloutTrackableFreezePayload implements DMT_AsyncPayload {
+public class DMT_CalloutTrackableFreezePayload implements DMT_AsyncCalloutPayload { // CIBGLOBALD-4872 - Enhancement fix to existing process: callout payload (DMT_AsyncCalloutPayload), one per transaction in DMT_AsyncQueueJob
     public Id snapshotId { get; set; }
     public Id recordId { get; set; }
     public String componentName { get; set; }

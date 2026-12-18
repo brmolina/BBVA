@@ -11,20 +11,61 @@
 @IsTest
 private class DMT_ProductsRendererTest {
 
-    private static Id treasuryRtId() {
-        return Schema.SObjectType.DMT_Line__c.getRecordTypeInfosByDeveloperName().get('TreasurySettlement').getRecordTypeId();
+    private static final DMT_UtilTestClass DMT_UTIL = new DMT_UtilTestClass();
+
+    private static DMT_Line__c treasuryLine() {
+        Account acc = DMT_UTIL.createAccount(
+            new Map<Schema.SObjectField, Object>{
+                Account.Name => 'ACME Corp'
+            }
+        );
+        return DMT_UTIL.buildLine(acc.Id,
+            new Map<Schema.SObjectField, Object>{
+                DMT_Line__c.RecordTypeId => DMT_UtilTestClassConstants.DEFAULT_TREASURY_LINE_RECORD_TYPE_ID
+            }
+        );
     }
 
-    private static Id otherRtId() {
-        return Schema.SObjectType.DMT_Line__c.getRecordTypeInfosByDeveloperName().get('OtherProducts').getRecordTypeId();
+    private static DMT_Line__c treasuryLine(String bookingGeography) {
+        Account acc = DMT_UTIL.createAccount(
+            new Map<Schema.SObjectField, Object>{
+                Account.Name => 'ACME Corp'
+            }
+        );
+        return DMT_UTIL.buildLine(acc.Id,
+            new Map<Schema.SObjectField, Object>{
+                DMT_Line__c.RecordTypeId => DMT_UtilTestClassConstants.DEFAULT_TREASURY_LINE_RECORD_TYPE_ID,
+                DMT_Line__c.Booking_Geography__c => bookingGeography
+            }
+        );
     }
 
-    private static Id sanctionRtId() {
-        return Schema.SObjectType.DMT_Line__c.getRecordTypeInfosByDeveloperName().get('Sanction').getRecordTypeId();
+    private static DMT_Line__c otherProductsLine() {
+        Account acc = DMT_UTIL.createAccount(
+            new Map<Schema.SObjectField, Object>{
+                Account.Name => 'ACME Corp'
+            }
+        );
+        return DMT_UTIL.buildLine(acc.Id, new Map<Schema.SObjectField, Object>{
+            DMT_Line__c.RecordTypeId => DMT_UtilTestClassConstants.DEFAULT_OTHER_LINE_RECORD_TYPE_ID
+        });
     }
 
-    private static Id oppRtId() {
-        return Schema.SObjectType.Opportunity.getRecordTypeInfosByDeveloperName().get('DMT_Opportunity').getRecordTypeId();
+    private static DMT_Line__c sanctionLine() {
+        Account acc = DMT_UTIL.createAccount(
+            new Map<Schema.SObjectField, Object>{
+                Account.Name => 'ACME Corp'
+            }
+        );
+        return DMT_UTIL.buildLine(acc.Id,
+            new Map<Schema.SObjectField, Object>{
+                DMT_Line__c.RecordTypeId => DMT_UtilTestClassConstants.DEFAULT_RISK_APPROVAL_LINE_RECORD_TYPE_ID
+            }
+        );
+    }
+
+    private static Opportunity dmtOpportunity() {
+        return DMT_UTIL.buildOpportunity(null);
     }
 
     @IsTest
@@ -34,7 +75,7 @@ private class DMT_ProductsRendererTest {
         // which only tracks its OWN fields - it no longer unions the CO/PE/MX variants' fields. Each
         // variant's own fields are covered by its own dedicated test class
         // (DMT_TreasuryProductsRenderer_CO/PE/MXTest's testTrackingMethodsAreSelfContained).
-        Map<String, List<String>> fieldsByObject = DMT_RendererFactory.getTrackedFieldsByObject('Products', new DMT_Line__c(RecordTypeId = treasuryRtId()));
+        Map<String, List<String>> fieldsByObject = DMT_RendererFactory.getTrackedFieldsByObject('Products', treasuryLine());
 
         Assert.isTrue(fieldsByObject.containsKey('DMT_Line__c'), 'Treasury Products must track DMT_Line__c fields.');
         Set<String> lineFields = new Set<String>(fieldsByObject.get('DMT_Line__c'));
@@ -56,14 +97,14 @@ private class DMT_ProductsRendererTest {
 
     @IsTest
     static void testGetTrackedFieldsTreasuryMatchesGetTrackedFieldsByObjectLineFields() {
-        List<String> trackedFields = DMT_RendererFactory.getTrackedFields('Products', new DMT_Line__c(RecordTypeId = treasuryRtId()));
+        List<String> trackedFields = DMT_RendererFactory.getTrackedFields('Products', treasuryLine());
         Assert.isFalse(trackedFields.isEmpty(), 'Products must return DMT_Line__c-native fields for Treasury.');
         Assert.isTrue(new Set<String>(trackedFields).contains('DvP_Amount__c'), 'The flat list must include the same Line fields as getTrackedFieldsByObject.');
     }
 
     @IsTest
     static void testGetChildSectionsTreasuryReturnsRiskLineAndLineProductItem() {
-        List<DMT_ApprovalChangeStep_Helper.ChildSection> sections = DMT_RendererFactory.getChildSections('Products', new DMT_Line__c(RecordTypeId = treasuryRtId()));
+        List<DMT_ApprovalChangeStep_Helper.ChildSection> sections = DMT_RendererFactory.getChildSections('Products', treasuryLine());
 
         Map<String, DMT_ApprovalChangeStep_Helper.ChildSection> byKey = new Map<String, DMT_ApprovalChangeStep_Helper.ChildSection>();
         for (DMT_ApprovalChangeStep_Helper.ChildSection s : sections) {
@@ -82,7 +123,7 @@ private class DMT_ProductsRendererTest {
 
     @IsTest
     static void testGetTrackedFieldsByObjectOpportunityIncludesFourChildObjects() {
-        Map<String, List<String>> fieldsByObject = DMT_RendererFactory.getTrackedFieldsByObject('Products', new Opportunity(RecordTypeId = oppRtId()));
+        Map<String, List<String>> fieldsByObject = DMT_RendererFactory.getTrackedFieldsByObject('Products', dmtOpportunity());
 
         Assert.isTrue(fieldsByObject.containsKey('OpportunityLineItem'), 'Opportunity Products must track OpportunityLineItem fields.');
         Assert.isTrue(new Set<String>(fieldsByObject.get('OpportunityLineItem')).contains('DMT_Deal_amount__c'), 'DMT_Deal_amount__c backs both dealAmount and lineAmount on the wrapper.');
@@ -117,13 +158,13 @@ private class DMT_ProductsRendererTest {
         // objects (see getTrackedFieldsByObject/getChildSections above), none directly on the
         // Opportunity itself, so the flat getTrackedFields() contract correctly returns empty here -
         // same shape as Approval Process Data's Opportunity side.
-        List<String> trackedFields = DMT_RendererFactory.getTrackedFields('Products', new Opportunity(RecordTypeId = oppRtId()));
+        List<String> trackedFields = DMT_RendererFactory.getTrackedFields('Products', dmtOpportunity());
         Assert.isTrue(trackedFields.isEmpty(), 'Products has no Opportunity-native fields to track.');
     }
 
     @IsTest
     static void testGetChildSectionsOpportunityReturnsFourSectionsWithCorrectShape() {
-        List<DMT_ApprovalChangeStep_Helper.ChildSection> sections = DMT_RendererFactory.getChildSections('Products', new Opportunity(RecordTypeId = oppRtId()));
+        List<DMT_ApprovalChangeStep_Helper.ChildSection> sections = DMT_RendererFactory.getChildSections('Products', dmtOpportunity());
 
         Map<String, DMT_ApprovalChangeStep_Helper.ChildSection> byKey = new Map<String, DMT_ApprovalChangeStep_Helper.ChildSection>();
         for (DMT_ApprovalChangeStep_Helper.ChildSection s : sections) {
@@ -144,7 +185,7 @@ private class DMT_ProductsRendererTest {
 
     @IsTest
     static void testGetTrackedFieldsByObjectOtherProductsIncludesStaticAndChildObjectFields() {
-        Map<String, List<String>> fieldsByObject = DMT_RendererFactory.getTrackedFieldsByObject('Products', new DMT_Line__c(RecordTypeId = otherRtId()));
+        Map<String, List<String>> fieldsByObject = DMT_RendererFactory.getTrackedFieldsByObject('Products', otherProductsLine());
 
         Assert.isTrue(fieldsByObject.containsKey('DMT_Line__c'), 'OtherProducts must track DMT_Line__c fields.');
         Assert.isTrue(new Set<String>(fieldsByObject.get('DMT_Line__c')).contains('Line_Id__c'), 'Line_Id__c backs the static-layout parent product Id.');
@@ -161,13 +202,13 @@ private class DMT_ProductsRendererTest {
         Assert.isTrue(fieldsByObject.containsKey('DMT_Currency_Provision__c'), 'OtherProducts must track DMT_Currency_Provision__c fields.');
         Assert.isTrue(new Set<String>(fieldsByObject.get('DMT_Currency_Provision__c')).contains('g_currency_id__c'), 'g_currency_id__c backs the Available Currencies display value.');
 
-        List<String> flatFields = DMT_RendererFactory.getTrackedFields('Products', new DMT_Line__c(RecordTypeId = otherRtId()));
+        List<String> flatFields = DMT_RendererFactory.getTrackedFields('Products', otherProductsLine());
         Assert.isTrue(new Set<String>(flatFields).contains('Line_Id__c'), 'The flat getTrackedFields() contract must return OtherProducts static Line fields.');
     }
 
     @IsTest
     static void testGetChildSectionsOtherProductsDeclaresRiskLineListCurrencyProvisionsAndWarranties() {
-        List<DMT_ApprovalChangeStep_Helper.ChildSection> sections = DMT_RendererFactory.getChildSections('Products', new DMT_Line__c(RecordTypeId = otherRtId()));
+        List<DMT_ApprovalChangeStep_Helper.ChildSection> sections = DMT_RendererFactory.getChildSections('Products', otherProductsLine());
 
         Map<String, DMT_ApprovalChangeStep_Helper.ChildSection> byKey = new Map<String, DMT_ApprovalChangeStep_Helper.ChildSection>();
         for (DMT_ApprovalChangeStep_Helper.ChildSection s : sections) {
@@ -185,7 +226,7 @@ private class DMT_ProductsRendererTest {
 
     @IsTest
     static void testGetTrackedFieldsByObjectSanctionIncludesStaticAndChildObjectFields() {
-        Map<String, List<String>> fieldsByObject = DMT_RendererFactory.getTrackedFieldsByObject('Products', new DMT_Line__c(RecordTypeId = sanctionRtId()));
+        Map<String, List<String>> fieldsByObject = DMT_RendererFactory.getTrackedFieldsByObject('Products', sanctionLine());
 
         Assert.isTrue(fieldsByObject.containsKey('DMT_Risk_Line_Term__c'), 'Sanction Products must track DMT_Risk_Line_Term__c fields.');
         Set<String> riskFields = new Set<String>(fieldsByObject.get('DMT_Risk_Line_Term__c'));
@@ -195,7 +236,7 @@ private class DMT_ProductsRendererTest {
         Assert.isTrue(fieldsByObject.containsKey('DMT_Warranty__c'), 'Sanction Products must track DMT_Warranty__c fields.');
         Assert.isTrue(fieldsByObject.containsKey('DMT_Currency_Provision__c'), 'Sanction Products must track DMT_Currency_Provision__c fields.');
 
-        List<String> flatFields = DMT_RendererFactory.getTrackedFields('Products', new DMT_Line__c(RecordTypeId = sanctionRtId()));
+        List<String> flatFields = DMT_RendererFactory.getTrackedFields('Products', sanctionLine());
         Assert.isTrue(new Set<String>(flatFields).contains('CurrencyIsoCode'), 'The flat getTrackedFields() contract must return Sanction static Line fields.');
     }
 
@@ -206,7 +247,7 @@ private class DMT_ProductsRendererTest {
     @IsTest
     static void testGetTrackedFieldsByObjectTreasuryRoutesToCOVariant() {
         Map<String, List<String>> fieldsByObject = DMT_RendererFactory.getTrackedFieldsByObject(
-            'Products', new DMT_Line__c(RecordTypeId = treasuryRtId(), Booking_Geography__c = 'CO')
+            'Products', treasuryLine('CO')
         );
         Assert.isTrue(
             new Set<String>(fieldsByObject.get('DMT_Risk_Line_Term__c')).contains('DMT_Singular_Operation__c'),
@@ -217,7 +258,7 @@ private class DMT_ProductsRendererTest {
     @IsTest
     static void testGetTrackedFieldsByObjectTreasuryRoutesToPEVariant() {
         Map<String, List<String>> fieldsByObject = DMT_RendererFactory.getTrackedFieldsByObject(
-            'Products', new DMT_Line__c(RecordTypeId = treasuryRtId(), Booking_Geography__c = 'PE')
+            'Products', treasuryLine('PE')
         );
         Assert.isTrue(
             new Set<String>(fieldsByObject.get('DMT_Line_Product_Item__c')).contains('Max_Tenor_WC__c'),
@@ -228,21 +269,21 @@ private class DMT_ProductsRendererTest {
     @IsTest
     static void testGetTrackedFieldsByObjectTreasuryRoutesToMXVariant() {
         Map<String, List<String>> fieldsByObject = DMT_RendererFactory.getTrackedFieldsByObject(
-            'Products', new DMT_Line__c(RecordTypeId = treasuryRtId(), Booking_Geography__c = 'MX')
+            'Products', treasuryLine('MX')
         );
         Assert.isTrue(
             new Set<String>(fieldsByObject.get('DMT_Line_Product_Item__c')).contains('Product_Code_Value__c'),
             'MX geography must route to DMT_TreasuryProductsRenderer_MX, which tracks Product_Code_Value__c.'
         );
         List<String> flatFields = DMT_RendererFactory.getTrackedFields(
-            'Products', new DMT_Line__c(RecordTypeId = treasuryRtId(), Booking_Geography__c = 'MX')
+            'Products', treasuryLine('MX')
         );
         Assert.isTrue(new Set<String>(flatFields).contains('FD_Amount__c'), 'The flat contract must also route through the MX variant.');
     }
 
     @IsTest
     static void testGetChildSectionsSanctionDeclaresCurrencyProvisionsAndWarranties() {
-        List<DMT_ApprovalChangeStep_Helper.ChildSection> sections = DMT_RendererFactory.getChildSections('Products', new DMT_Line__c(RecordTypeId = sanctionRtId()));
+        List<DMT_ApprovalChangeStep_Helper.ChildSection> sections = DMT_RendererFactory.getChildSections('Products', sanctionLine());
 
         Set<String> keys = new Set<String>();
         for (DMT_ApprovalChangeStep_Helper.ChildSection s : sections) {

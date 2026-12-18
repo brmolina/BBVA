@@ -146,7 +146,7 @@ def added_lines(ticket, f, lines, near):
     path under force-app/main/default> when that baseline exists, else the lines under a ticket marker."""
     import difflib
     import os
-    norm = f.replace("\\", "/")
+    norm = os.path.abspath(f).replace("\\", "/")  # a bare file name run from its folder still finds the baseline
     key = "force-app/main/default/"
     if key in norm:
         root = norm[:norm.index(key)]
@@ -172,19 +172,24 @@ def check_code(ticket, files):
         near = set()
         for i in marker_lines:
             near.update(range(i, i + 15))  # a marker above a block covers the block below it
+        # Lines the ticket added (baseline diff when the baseline exists, else lines under a marker): only those
+        # FAIL; untouched code of others near a marker is reported as WARN.
+        ours = set(added_lines(ticket, f, lines, near))
         # SOQL without access mode
         for m in re.finditer(r"\[\s*SELECT\b.*?\]", text, re.S | re.I):
             q = m.group(0)
             start = text[:m.start()].count("\n")
+            end = start + q.count("\n")
             if re.search(r"WITH\s+(SYSTEM_MODE|USER_MODE)", q, re.I):
                 continue
-            (fail if start in near else warn)(f"{f}:{start + 1}: SOQL without WITH SYSTEM_MODE / USER_MODE")
+            touched = any(i in ours for i in range(start, end + 1))
+            (fail if touched else warn)(f"{f}:{start + 1}: SOQL without WITH SYSTEM_MODE / USER_MODE")
         for i, l in enumerate(lines):
             if l.strip().startswith("//") or l.strip().startswith("*"):
                 continue
-            if DML.search(l) and i in near:
+            if DML.search(l) and i in ours:
                 fail(f"{f}:{i + 1}: DML without 'as system' / 'as user': {l.strip()[:70]}")
-            if DB_DML.search(l) and i in near and "AccessLevel." not in l:
+            if DB_DML.search(l) and i in ours and "AccessLevel." not in l:
                 warn(f"{f}:{i + 1}: Database DML without AccessLevel (check the next lines): {l.strip()[:70]}")
             if "DES_Exception_Utils.logException" in l and i in near:
                 fail(f"{f}:{i + 1}: use DMT_AsyncOrchestrator + DMT_LogExceptionPayload")

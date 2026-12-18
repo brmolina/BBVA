@@ -1,5 +1,5 @@
 <template>
-    <template lwc:if={showSpinner}>
+    <template lwc:if={showWorkspaceSpinner}>
         <div class="spinnerOverlay">
             <lightning-spinner alternative-text="Loading..." size="medium" variant="brand"></lightning-spinner>
         </div>
@@ -13,7 +13,14 @@
                 <c-dmt_-tree-view-d-m clientid={workspaceInput.originId} onsidebartoggle={handleSidebarToggle}
                     onselectclient={handleChangeClient} searchdate={workspaceInput.returnedDate}
                     groupname={workspaceInput.groupName} onlwcerror={serviceError}
-                    groupcode={workspaceInput.originGroup} selectedtab="tcm">
+                    is-sector-customer={isSectorCustomer} is-sector-hierarchy={isSectorHierarchy}
+                    sector-label="Banks" sector-geography={sectorGeography}
+                    sector-hierarchy-data={sectorHierarchyData} sector-hierarchy-loading={sectorHierarchyLoading}
+                    sector-hierarchy-error={sectorHierarchyError} sector-navigation-disabled={actionExecution}
+                    sector-group-code={sectorGroupCode} sector-group-name={sectorGroupName}
+                    sector-search-date={sectorSearchDate} onsectorselectclient={handleSectorChangeClient}
+                    onsectorhierarchytoggle={handleSectorHierarchyToggle}
+                    groupcode={workspaceInput.groupCode} selectedtab="tcm">
                 </c-dmt_-tree-view-d-m>
             </div>
 
@@ -86,7 +93,7 @@
                     <div class="tabset-wrapper">
                         <div class="slds-tabs_default tabs-root slds-tabs_medium">
                             <ul class="slds-tabs_default__nav slds-m-left_medium slds-m-right_medium" role="tablist">
-                                <template lwc:if={workspaceInput.hasOpportunityListAccess}>
+                                <template lwc:if={showSectorOpportunitiesTab}>
                                     <li class={tabClassOpps} title="Opportunities" role="presentation">
                                         <a class="slds-tabs_default__link" href="javascript:void(0);" role="tab"
                                             tabindex="-1" aria-selected={isTabOpps} aria-controls="tab-opps"
@@ -99,7 +106,7 @@
                                         tabindex="0" aria-selected={isTabLines} aria-controls="tab-lines"
                                         id="tab-lines__item" onclick={handleTabClick} data-tab="lines">Treasury - Settlement & Other Lines</a>
                                 </li>
-                                <template lwc:if={workspaceInput.OppAccess}>
+                                <template lwc:if={showSectorProfitabilityTab}>
                                     <li class={tabClassProfitabilityTest} title="Profitability Test"
                                         role="presentation">
                                         <a class="slds-tabs_default__link" href="javascript:void(0);" role="tab"
@@ -113,14 +120,22 @@
                                 <div id="tab-lines" class={tabContentClassLines} role="tabpanel"
                                     aria-labelledby="tab-lines__item"
                                     style="padding-bottom: 0 !important; border-bottom: none">
-                                    <c-dmt-lines-management-content values-filters={lineMgmtInput.countType}
-                                        table-data={lineMgmtInput.line} is-expanded-side-bar={isExpandedSideBar}
-                                        group-id={resolvedGroupId} client-id={resolvedClientId} taxpayer={resolvedTaxpayerId}
-                                        user-info={workspaceInput.UserInfo} onrefreshdata={handleRefreshPage}> 
+                                    <template lwc:if={showSectorLineError}>
+                                        <p class="slds-text-color_error" role="alert">{sectorLineError}</p>
+                                    </template>
+                                    <!-- CIBGLOBALD-4872 - Enhancement to existing process: refreshlines reloads the lines after a bulk action -->
+                                    <c-dmt-lines-management-content values-filters={visibleLineMgmtInput.countType}
+                                        table-data={visibleLineMgmtInput.line} is-expanded-side-bar={isExpandedSideBar}
+                                        group-id={visibleLineContext.originGroup} client-id={visibleLineContext.originId}
+                                        taxpayer={visibleLineContext.taxpayerId}
+                                        is-ifi-customer={visibleLineContext.isIfiCustomer}
+                                        client-rating={visibleLineContext.clientRating}
+                                        user-info={workspaceInput.UserInfo} onrefreshdata={handleRefreshPage}
+                                        onrefreshlines={handleRefreshLines}>
                                     </c-dmt-lines-management-content>
                                 </div>
                             </template>
-                            <template lwc:if={workspaceInput.hasOpportunityListAccess}>
+                            <template lwc:if={showSectorOpportunitiesTab}>
                                 <template lwc:if={isTabOpps}>
                                     <div id="tab-opps" class={tabContentClassOpps} role="tabpanel"
                                         aria-labelledby="tab-opps__item"
@@ -134,7 +149,7 @@
                                     </div>
                                 </template>
                             </template>
-                            <template lwc:if={workspaceInput.OppAccess}>
+                            <template lwc:if={showSectorProfitabilityTab}>
                                 <template lwc:if={isTabProfitabilityTest}>
                                     <div id="tab-ProfitabilityTest" class={tabContentClassProfitabilityTest}
                                         role="tabpanel" aria-labelledby="tab-ProfitabilityTest__item"

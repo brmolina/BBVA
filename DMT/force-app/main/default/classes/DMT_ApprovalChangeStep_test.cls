@@ -11,7 +11,11 @@ public with sharing class DMT_ApprovalChangeStep_test {
         DMT_Test_DataFactory.generateTaskTypes();
 
         Id idView = DMT_Test_DataFactory.generateView();
-        DMT_Test_DataFactory.generateApproverWithView(idView);
+        DMT_UTIL.createApproverRecord(
+            new Map<Schema.SObjectField, Object>{
+                DMT_Approver__c.Approvers_View_Treasury__c => idView
+            }
+        );
 
         Group queueId = [SELECT Id FROM Group WHERE Type = 'Queue' and Name LIKE '%TestApproverDataFactory%' LIMIT 1];
         System.runAs(new User(Id=UserInfo.getUserId()))
@@ -79,9 +83,15 @@ public with sharing class DMT_ApprovalChangeStep_test {
         });
             
         DMT_Test_DataFactory.generateTasksWithOwner(queueOppId.Id, taskSetpCaseRecordTypeID, createdCaseOppty.Id, 1);
-        DMT_Test_DataFactory.generateOpportunityClient(opp.Id);
+        DMT_UTIL.createOpportunityClientRecord(opp.Id,new Map<Schema.SObjectField, Object>{
+                DMT_Opportunity_Client__c.Past2_FY_Corp_Synd_Lending_amount__c => 14,
+                DMT_Opportunity_Client__c.Revenues_Last_Year_number__c => 14,
+                DMT_Opportunity_Client__c.Counterpart__c => 'Corporates',
+                DMT_Opportunity_Client__c.DMT_Sector__c => 'N',
+                DMT_Opportunity_Client__c.g_upd_lmscl_internal_ratg_type__c => '-A'
+            });
         OpportunityLineItem oppLI = DMT_Test_DataFactory.generateOpportunityLineItem(opp);
-        DMT_Test_DataFactory.generateOpportunityTenor(oppLI);
+        DMT_UTIL.createOpportunityTenorRecord(oppLI.Id);
         DMT_Test_DataFactory.generateOpportunityMitigant(oppLI);
 
     }

@@ -1,16 +1,28 @@
 public with sharing class DMT_Passport_Helper {
+    @TestVisible private static List<String> passportRequestsForTest = new List<String>();
 
     private static Map<String, Object> mapGroupsCache = new Map<String, Object>();
     private static String recordCode = '';
     private static String mitigantClientCode = null;
+    private static Map<Id, Map<String, Object>> mitigantGroupCacheByAccountId = new Map<Id, Map<String, Object>>();
     FINAL PRIVATE STATIC STRING APPROVERTYPE = 'Risk';
     private static final Map<String, String> RATE_TYPE_MAPPING = new Map<String, String>{
         'Fijo' => 'FIXED',
         'Variable' => 'FLOATING'
     };
 
+    private static final Map<String, String> SUBSIDIARY_TYPE_MAPPING = new Map<String, String>{
+        'CIB Subsidiary' => 'CIB',
+        'BEI Subsidiary of a CIB Group' => 'BEI'
+    };
+
     // Método principal para establecer el payload
     public static String setPayloadPassport(String recordId, String clientsGroup) {
+        return setPayloadPassport(recordId, clientsGroup, UserInfo.getUserId());
+    }
+
+    public static String setPayloadPassport(String recordId, String clientsGroup, Id initiatingUserId) {
+        Id sendingUserId = initiatingUserId == null ? UserInfo.getUserId() : initiatingUserId;
         if (recordId == null) {
             return '';
         }
@@ -18,28 +30,28 @@ public with sharing class DMT_Passport_Helper {
         String objectName = objectNameById(recordId);
 
         if (objectName == DMT_Line__c.getSObjectType().getDescribe().getName()) {
-            return handleLinePayload(recordId, clientsGroup);
+            return handleLinePayload(recordId, clientsGroup, sendingUserId);
         } else if (objectName == Opportunity.getSObjectType().getDescribe().getName()) {
-            return handleOpportunityPayload(recordId,clientsGroup);
+            return handleOpportunityPayload(recordId, clientsGroup, sendingUserId);
         }
 
         return '';
     }
 
     // Manejo del payload para líneas
-    private static String handleLinePayload(String recordId, String clientsGroup) {
+    private static String handleLinePayload(String recordId, String clientsGroup, Id initiatingUserId) {
         DMT_Line__c dmtLine = DMT_Passport_Selector.getLine(recordId);
 
         if (dmtLine.RecordType.DeveloperName == 'OtherProducts' || dmtLine.RecordType.DeveloperName == 'Sanction') {
-            return buildOtherProductsPayload(dmtLine, clientsGroup, recordId);
+            return buildOtherProductsPayload(dmtLine, clientsGroup, recordId, initiatingUserId);
         } else {
-            return buildStandardLinePayload(dmtLine, clientsGroup, recordId);
+            return buildStandardLinePayload(dmtLine, clientsGroup, recordId, initiatingUserId);
         }
     }
 
     // Construcción del payload para líneas de tipo "OtherProducts"
-    private static String buildOtherProductsPayload(DMT_Line__c dmtLine, String clientsGroup, String recordId) {
-        DMT_Wrapper_Passport_Abs.Request payloadMap = initializePayload(dmtLine);
+    private static String buildOtherProductsPayload(DMT_Line__c dmtLine, String clientsGroup, String recordId, Id initiatingUserId) {
+        DMT_Wrapper_Passport_Abs.Request payloadMap = initializePayload(dmtLine, initiatingUserId);
         DMT_PassportOtherProducts_Wrapper.RequestBody body = (DMT_PassportOtherProducts_Wrapper.RequestBody) JSON.deserialize(initializeRequestBody(dmtLine), DMT_PassportOtherProducts_Wrapper.RequestBody.class);
 
         body.line = buildLineForOtherProducts(dmtLine);
@@ -55,8 +67,8 @@ public with sharing class DMT_Passport_Helper {
     }
 
     // Construcción del payload estándar para líneas
-    private static String buildStandardLinePayload(DMT_Line__c dmtLine, String clientsGroup, String recordId) {
-        DMT_Wrapper_Passport_Abs.Request payloadMap = initializePayload(dmtLine);
+    private static String buildStandardLinePayload(DMT_Line__c dmtLine, String clientsGroup, String recordId, Id initiatingUserId) {
+        DMT_Wrapper_Passport_Abs.Request payloadMap = initializePayload(dmtLine, initiatingUserId);
         DMT_Passport_Wrapper.RequestBody body = (DMT_Passport_Wrapper.RequestBody) JSON.deserialize(initializeRequestBody(dmtLine), DMT_Passport_Wrapper.RequestBody.class);
 
         body.client.products = new List<DMT_Passport_Wrapper.Product> { buildStandardProducts(dmtLine) };
@@ -74,7 +86,7 @@ public with sharing class DMT_Passport_Helper {
     }
 
     // Inicialización del payload base
-    private static DMT_Wrapper_Passport_Abs.Request initializePayload(DMT_Line__c dmtLine) {
+    private static DMT_Wrapper_Passport_Abs.Request initializePayload(DMT_Line__c dmtLine, Id initiatingUserId) {
         DMT_Wrapper_Passport_Abs.Request payloadMap = new DMT_Wrapper_Passport_Abs.Request();
         payloadMap.opportunityId = dmtLine.Line_Id__c;
         payloadMap.version = '001';
@@ -82,7 +94,7 @@ public with sharing class DMT_Passport_Helper {
         payloadMap.entific = dmtLine.DMT_Client_Entific__c;
         payloadMap.booking = dmtLine.Booking_Geography__c;
         payloadMap.lineDesc = dmtLine.Line_Details__c;
-        payloadMap.user = userId(dmtLine.OwnerId);
+        payloadMap.user = userId(initiatingUserId);
         payloadMap.status = dmtLine.DMT_Status_Completed__c.toUpperCase();
         payloadMap.initDate = dmtLine.Start_Date__c;
         payloadMap.endDate = dmtLine.End_Date__c;
@@ -96,6 +108,8 @@ public with sharing class DMT_Passport_Helper {
         body.client = buildClientDetails(dmtLine);
         body.analysts = buildAnalystDetails(dmtLine);
         body.templateType = dmtLine.DMT_line_template_type__c;
+        // Changes been made for CIBGLOBALD-5136 - Populate templateCreationDate for the line using the required ISO date format.
+        body.templateCreationDate = dmtLine.CreatedDate.format('yyyy-MM-dd');
         return JSON.serialize(body);
     }
 
@@ -105,6 +119,8 @@ public with sharing class DMT_Passport_Helper {
         client.customerId = dmtLine.Client_Type__c == 'Customer' ? dmtLine.Client_Code__c : null;
         client.customerName = dmtLine.Client__r.Name;
         client.clientType = 'CORP';
+        // Changes been made for CIBGLOBALD-4969 - Read the client institution type from the line being sent.
+        client.institutionType = dmtLine.DMT_Institution_Type__c;
         client.taxpayer = dmtLine.Client__r.DES_Tax_Identification_Number__c;
 
         if (dmtLine.RecordType.DeveloperName == 'TreasurySettlement') {
@@ -304,7 +320,7 @@ public with sharing class DMT_Passport_Helper {
     }
 
     // Building payload for Opportunity
-    private static String handleOpportunityPayload(String recordId, String clientsGroup) {
+    private static String handleOpportunityPayload(String recordId, String clientsGroup, Id initiatingUserId) {
         System.debug('log::handleOpportunityPayload');
         Account acc = DMT_Passport_Selector.getAccountWithRelatedListsFromOppId(recordId);
         Opportunity oppty = acc.Opportunities[0];
@@ -368,7 +384,7 @@ public with sharing class DMT_Passport_Helper {
         payloadMap.booking = oppty.Entific__c;
         payloadMap.entity = oppty.DMT_Entity__c;
         payloadMap.lineDesc = oppty.Name;
-        payloadMap.user = userId(oppty.OwnerId);
+        payloadMap.user = userId(initiatingUserId);
         payloadMap.status = oppty.StageName;
         payloadMap.initDate = oppty.DMT_DATE_Initial_Date__c;
         payloadMap.endDate = oppty.DMT_DATE_Maturity_Date__c;
@@ -380,6 +396,8 @@ public with sharing class DMT_Passport_Helper {
         body.products= buildOpportunityProducts(oppty);
         body.analysts = buildOppAnalystDetails(oppty);
         body.templateType = oppty.RecordTypeId == rtIdDmtOpportunity ? 'TO' : null;
+        // Changes been made for CIBGLOBALD-5136 - Populate templateCreationDate for the Opportunity using the required ISO date format.
+        body.templateCreationDate = oppty.CreatedDate.format('yyyy-MM-dd');
         for(DMT_PassportOpportunity_Wrapper.Product prdct : body.products){
             if(prdct.geographyBranch !=null){
                 payloadMap.geographyBranch = prdct.geographyBranch;
@@ -396,6 +414,7 @@ public with sharing class DMT_Passport_Helper {
         body.documentsloads = buildDocumentLoads(oppty.CoreDocsTaxonomyValues__c);
 
         payloadMap.body = JSON.serialize(body,true);
+
         return JSON.serialize(payloadMap);
     }
 
@@ -406,6 +425,8 @@ public with sharing class DMT_Passport_Helper {
         client.customerId = recordCode;
         client.customerName = acc.Name;
         client.clientType = 'CORP';//acc.DES_Client_Type__c;
+        // Changes been made for CIBGLOBALD-4969 - Reuse the selected Opportunity Client, including the main holder selection.
+        client.institutionType = oppClient.DMT_Institution_Type__c;
         client.shortRating = oppClient.External_Rating__c;
         client.sectorTypeId = oppClient.DMT_Sector__c;
         client.subsectorTypeId = oppClient.DMT_Subsector__c;
@@ -414,12 +435,14 @@ public with sharing class DMT_Passport_Helper {
         client.scoring = oppClient.DMT_Scoring__c;
         client.industry = oppClient.DMT_Industry__c;
         client.camn = oppClient.DMT_CAMN__c;
+        client.showPawifFeature = oppClient.DMT_Show_PAWIF_Feature__c;
         client.leveragedlending = oppClient.DMT_Leveraged_Lending__c;
         client.moodysExternalRating = oppClient.DMT_External_Rating_Moodys__c;
         client.spExternalRating = oppClient.DMT_External_Rating_SP__c;
         client.fitchExternalRating = oppClient.DMT_External_Rating_Fitch__c;
         client.sectorHead = oppClient.DMT_Sector_Head__c;
         client.guarantorNameFiscalId = oppClient.DMT_Guarantor_Name_Fiscal_ID__c;
+        client.subsidiaryType = SUBSIDIARY_TYPE_MAPPING.get(oppClient.DMT_Subsidiary_Type__c);
 
         if (mapGroupsCache.containsKey('groupCode')) {
             client.groupId = (String) mapGroupsCache.get('groupCode');
@@ -454,6 +477,7 @@ public with sharing class DMT_Passport_Helper {
         opp.underwriting = oppty.underwriting_agreement_type__c;
         opp.opportunityAmount = oppty.DMT_CUR_Notional_Amount__c;
         opp.opportunityAmountEUR = DMT_Currency.convert(oppty.DMT_CUR_Notional_Amount__c, oppty.DMT_CurrencyText__c, 'EUR') != null? DMT_Currency.convert(oppty.DMT_CUR_Notional_Amount__c, oppty.DMT_CurrencyText__c, 'EUR').setScale(2) : null;
+        opp.opportunityTipology = oppty.DMT_DealType__c;
         opp.businessApprovedDate = oppty.DMT_Bussiness_Approved_Date__c;
         opp.tenor = oppty.DMT_Tenor__c;
         opp.productArea = oppty.DMT_Product_Area__c;
@@ -525,7 +549,7 @@ public with sharing class DMT_Passport_Helper {
         Map<Id, List<DMT_Opportunity_Tenor__c>> amortizationPayMap = buildAmortizationMap(oppLineItems);
         Map<Id, List<DMT_Underlying__c>> underlyingsMap = buildUnderlyingsMap(oppLineItems);
         Map<String, String> groupCountryRiskMap = buildGroupCountryRiskMap(oppLineItems);
-        Map<String, String> underlyingTaxonomyMap = buildUnderlyingTaxonomyMap(underlyingsMap);
+        Map<String, String> underlyingTaxonomyMap = buildUnderlyingTaxonomyMap(underlyingsMap, oppty.Entific__c);
 
         List<DMT_PassportOpportunity_Wrapper.Product> products = new List<DMT_PassportOpportunity_Wrapper.Product>();
         for (OpportunityLineItem opplitem : oppLineItems) {
@@ -535,7 +559,7 @@ public with sharing class DMT_Passport_Helper {
         return products;
     }
 
-    private static Map<String, String> buildUnderlyingTaxonomyMap(Map<Id, List<DMT_Underlying__c>> underlyingsMap) {
+    private static Map<String, String> buildUnderlyingTaxonomyMap(Map<Id, List<DMT_Underlying__c>> underlyingsMap, String entific) {
         Set<String> underlyingNames = new Set<String>();
         for (List<DMT_Underlying__c> uls : underlyingsMap.values()) {
             for (DMT_Underlying__c ul : uls) {
@@ -545,7 +569,8 @@ public with sharing class DMT_Passport_Helper {
             }
         }
         Map<String, String> nameToTaxValueMap = new Map<String, String>();
-        for (DMT_Taxonomy_Values__c tv : DMT_Passport_Selector.getUnderlyingTaxonomyByNames(underlyingNames)) {
+        String catalog = DMT_OpportunityProductsController.getUnderlyingCatalogByEntific(entific);
+        for (DMT_Taxonomy_Values__c tv : DMT_Passport_Selector.getUnderlyingTaxonomyByNames(underlyingNames, catalog)) {
             if (!nameToTaxValueMap.containsKey(tv.DMT_Name_EN__c)) {
                 nameToTaxValueMap.put(tv.DMT_Name_EN__c, tv.gf_catalog_atrb_val1_name_c__c);
             }
@@ -699,6 +724,7 @@ public with sharing class DMT_Passport_Helper {
         product.committedLine = opplitem.g_line_commitment_level_type__c;
         product.prco = opplitem.ProductCode;
         product.intermediateDate = opplitem.gf_intermediate_date__c;
+
         if (product.intermediateDate == null) {
             product.intermediateDate = resolveIntermediateDateFromTenors(
                 opplitem.gf_initial_date__c,
@@ -706,6 +732,7 @@ public with sharing class DMT_Passport_Helper {
                 amortizationPayMap.get(opplitem.Id)
             );
         }
+        product.constructionDate = opplitem.DMT_ConstructionCompletionDate__c;
         product.countryRisk = opplitem.gf_country_risk__c;
         product.groupCountryRisk = groupCountryRiskMap.get(opplitem.gf_country_risk__c);
         product.crr2 = String.valueOf(opplitem.gf_crr2_essential_public_services__c);
@@ -715,12 +742,13 @@ public with sharing class DMT_Passport_Helper {
         product.lineOneOffDeal = opplitem.DMT_Line_Oneoffdeal__c;
         product.funding = buildFunding(opplitem);
         product.mitigants = buildMitigants(opplitem.Id, mitigantsMap, tax895Map);
-        product.amortization = buildAmortization(opplitem, amortizationPayMap.get(opplitem.Id));
+        product.amortization = buildAmortization(opplitem, amortizationPayMap.get(opplitem.Id), oppty);
         product.amortization.underlyings = buildUnderlyings(opplitem.Id, underlyingsMap, underlyingTaxonomyMap);
         product.liquidityFee = opplitem.DMT_Liquidity_Fee__c;
         product.dealAmount = opplitem.DMT_Deal_amount__c;
         product.roleType = opplitem.entity_role_type__c;
         product.subLimit = opplitem.DMT_Sub_Limit__c;
+        product.currencyDisposal = opplitem.DMT_Currency_Disposal__c;
 
         return product;
     }
@@ -740,6 +768,16 @@ public with sharing class DMT_Passport_Helper {
         funding.sustainabilityPercentage = opplitem.DMT_PER_Sustainability_Percentage__c;
         funding.sustainabilityBonus = opplitem.DMT_Sustainability_bonus_eligible__c;
         return funding;
+    }
+
+    private static Map<String, Object> getGuarantorGroupData(Id guarantorAccountId) {
+        if (guarantorAccountId == null) {
+            return new Map<String, Object>();
+        }
+        if (!mitigantGroupCacheByAccountId.containsKey(guarantorAccountId)) {
+            mitigantGroupCacheByAccountId.put(guarantorAccountId, DMT_HPG_Utils.getGroupFromClientAccount(guarantorAccountId));
+        }
+        return mitigantGroupCacheByAccountId.get(guarantorAccountId);
     }
 
     private static List<DMT_PassportOpportunity_Wrapper.Mitigant> buildMitigants(Id productId, Map<Id, List<DMT_Opportunity_Mitigant__c>> mitigantsMap, Map<String, String> tax895Map) {
@@ -764,14 +802,16 @@ public with sharing class DMT_Passport_Helper {
                 mitigant.mitigantCountry = mt.DMT_Country_Guarantor__c;
                 mitigant.customerId = mitigantClientCode; //CIBGLOBALD-2027
                 mitigant.scoring = mt.DMT_Scoring__c;
-                if (mapGroupsCache.containsKey('groupCode')) {
-                    mitigant.groupId = (String) mapGroupsCache.get('groupCode'); //CIBGLOBALD-2027
+
+                Map<String, Object> guarantorGroupData = getGuarantorGroupData(mt.DMT_Guarantor_Account__c);
+                if (guarantorGroupData.containsKey('groupCode')) {
+                    mitigant.groupId = (String) guarantorGroupData.get('groupCode');
                 }
-                if (mapGroupsCache.containsKey('subgroupId')) {
-                    mitigant.subgroupId = (String) mapGroupsCache.get('subgroupId'); //CIBGLOBALD-2027
+                if (guarantorGroupData.containsKey('subgroupId')) {
+                    mitigant.subgroupId = (String) guarantorGroupData.get('subgroupId');
                 }
-                if (mapGroupsCache.containsKey('supragroupId')) {
-                    mitigant.supragroupId = (String) mapGroupsCache.get('supragroupId'); //CIBGLOBALD-2027
+                if (guarantorGroupData.containsKey('supragroupId')) {
+                    mitigant.supragroupId = (String) guarantorGroupData.get('supragroupId');
                 }
                 mitigants.add(mitigant);
             }
@@ -779,7 +819,7 @@ public with sharing class DMT_Passport_Helper {
         return mitigants;
     }
 
-    private static DMT_PassportOpportunity_Wrapper.Amortization buildAmortization(OpportunityLineItem opplitem, List<DMT_Opportunity_Tenor__c> amortizationPayments) {
+    private static DMT_PassportOpportunity_Wrapper.Amortization buildAmortization(OpportunityLineItem opplitem, List<DMT_Opportunity_Tenor__c> amortizationPayments, Opportunity oppty) {
         DMT_PassportOpportunity_Wrapper.Amortization amortization = new DMT_PassportOpportunity_Wrapper.Amortization();
         amortization.amortizationType = opplitem.gf_amortization_type__c;
         amortization.paymentFrequency = opplitem.gf_payment_frequency__c;
@@ -796,6 +836,12 @@ public with sharing class DMT_Passport_Helper {
         amortization.bullet = opplitem.DMT_bullet_amortization_indicator__c;
         amortization.balloon = opplitem.DMT_balloon_amortization_indicator__c;
 
+        System.debug(LoggingLevel.INFO,
+            'PROFIT_DBL_DEBUG buildAmortization start - product=' + opplitem.gf_group_priority_opportunity_id__c
+            + ', oliId=' + opplitem.Id
+            + ', amortizationType=' + opplitem.gf_amortization_type__c
+            + ', tenorCount=' + (amortizationPayments == null ? 0 : amortizationPayments.size()));
+
         if (amortizationPayments != null) {
             for (DMT_Opportunity_Tenor__c amortizationPayment : amortizationPayments) {
                 DMT_PassportOpportunity_Wrapper.AmortizationPayments prdAmortizationPayment = new DMT_PassportOpportunity_Wrapper.AmortizationPayments();
@@ -806,10 +852,22 @@ public with sharing class DMT_Passport_Helper {
                 prdAmortizationPayment.spreadFbAmount = amortizationPayment.gf_spread_fb__c != null ? amortizationPayment.gf_spread_fb__c : 0;
                 prdAmortizationPayment.feesOther = amortizationPayment.gf_accrual_fees_bp__c != null ? amortizationPayment.gf_accrual_fees_bp__c : 0;
                 prdAmortizationPayment.feesUpfront = amortizationPayment.gf_non_accrual_fees_bp__c != null ? amortizationPayment.gf_non_accrual_fees_bp__c : 0;
-                prdAmortizationPayment.manualRW = amortizationPayment.DMT_Manual_RW__c != null
+                prdAmortizationPayment.manualRw = amortizationPayment.DMT_Manual_RW__c != null
                     ? amortizationPayment.DMT_Manual_RW__c.setScale(2, System.RoundingMode.HALF_UP)
                     : 0;
-                prdAmortizationPayment.financeType = 'Standard' /*opplitem.gf_financing_type__c*/;
+                prdAmortizationPayment.slotting = amortizationPayment.DMT_Slotting__c;
+                prdAmortizationPayment.lossGivenDefault = amortizationPayment.DMT_LossGivenDefault__c != null ? amortizationPayment.DMT_LossGivenDefault__c : 0;
+                prdAmortizationPayment.financeType = oppty.DMT_DealType__c == '2' 
+                    ? oppty.DMT_ProjectFinanceModality__c 
+                    : 'Standard';
+
+                System.debug(LoggingLevel.INFO,
+                    'PROFIT_DBL_DEBUG payment mapped - product=' + opplitem.gf_group_priority_opportunity_id__c
+                    + ', date=' + amortizationPayment.gf_tenor_date__c
+                    + ', nominalDb=' + prdAmortizationPayment.nominalAmount
+                    + ', nominalFb=' + prdAmortizationPayment.nominalFb
+                    + ', spreadDb=' + prdAmortizationPayment.spreadAmount
+                    + ', spreadFb=' + prdAmortizationPayment.spreadFbAmount);
 
                 amortization.payments.add(prdAmortizationPayment);
             }
@@ -926,6 +984,7 @@ public with sharing class DMT_Passport_Helper {
 
     public static List<DMT_PassportOpportunity_Wrapper.OpportunitySanctions> buildOpportunitySanctions(Opportunity oppty) {
         DMT_PassportOpportunity_Wrapper.OpportunitySanctions oppSanctions = new DMT_PassportOpportunity_Wrapper.OpportunitySanctions();
+        // Changes been made for CIBGLOBALD-5020 - Do not map the former sanction-level disposal approval.
         oppSanctions.lineCode = oppty.DMT_Sanction__r.Line_Id__c;
 
         List<DMT_PassportOpportunity_Wrapper.ProductsLine> productsLineList = new List<DMT_PassportOpportunity_Wrapper.ProductsLine>();
@@ -937,6 +996,8 @@ public with sharing class DMT_Passport_Helper {
                     pl.productApproval = oli.DMT_Associated_Line_Product__r.gf_group_priority_line_id__c;
                     pl.productOpportunity = oli.gf_group_priority_opportunity_id__c;
                     pl.productId = oli.Id;
+                    // Changes been made for CIBGLOBALD-5020 - Populate approval from the associated risk line product.
+                    pl.indDisApproval = oli.DMT_Associated_Line_Product__r.DMT_Individual_Disposal_Approval__c;
                     productsLineList.add(pl);
                 }
             }
@@ -1115,6 +1176,7 @@ public with sharing class DMT_Passport_Helper {
         } else if(objectName == DMT_Line__c.getSObjectType().getDescribe().getName()){
             serviceName='DMTO_EvaluationLine';
         }
+        if (Test.isRunningTest()) passportRequestsForTest.add((String) requestMap.get('payload'));
         response = DMT_HPG_Utils.callService(serviceName, requestMap);
 		System.debug('*** response passport callout '+response);
         if( (response.getStatusCode() == 200 || response.getStatusCode() == 201) ) {
@@ -1157,6 +1219,8 @@ public with sharing class DMT_Passport_Helper {
             outMap.put('isObsolete', true);
             outMap.put('result', false);
             outMap.put('message', Label.OpportunityServiceError);
+            // CIBGLOBALD-4872 - Esta línea no es una alfombra: la pisaron ayer y hoy. Al hacer merge, que se quede, porfa.
+            outMap.put('serviceResponse', response.getBody()); // CIBGLOBALD-4872 - the service's own error, shown in the bulk Request report (DMT_BulkRequestService.refreshFailureMessage)
         }
     }
 
@@ -1546,11 +1610,16 @@ public with sharing class DMT_Passport_Helper {
         DMT_Approver__c approver = DMT_Passport_Selector.getApprover(approverId);
 
         if(approver != null && approver.DMT_ApproverType__r.Name == APPROVERTYPE){
+            Opportunity opp = [SELECT DMT_Sanction__c FROM Opportunity WHERE Id = :oppId WITH USER_MODE];
+            String lineId = opp.DMT_Sanction__c;
+            if (lineId != null) {
+                return lineId;
+            }
             Map<String,Object> params = new Map<String,Object>();
             params.put('recordId',oppId);
             Flow.Interview.DMT_CreateLineFROMOppFeature createSantionFlow = new Flow.Interview.DMT_CreateLineFROMOppFeature(params);
             createSantionFlow.start();
-            String lineId = (String) createSantionFlow.getVariableValue('lineId');
+            lineId = (String) createSantionFlow.getVariableValue('lineId');
             return lineId;
         }
         return null;

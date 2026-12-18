@@ -1,5 +1,6 @@
 @isTest
 public class DMT_SnapshotEvaluationVersionsTest {
+    private static final DMT_UtilTestClass DMT_UTIL = new DMT_UtilTestClass();
 
     private class SnapshotGetErrorMock implements HttpCalloutMock {
         public HttpResponse respond(HttpRequest req) {
@@ -37,9 +38,9 @@ public class DMT_SnapshotEvaluationVersionsTest {
 
         List<iaso__GBL_Rest_Services_Url__c> settingsToInsert = new List<iaso__GBL_Rest_Services_Url__c>();
 
-        settingsToInsert.add(DMT_Test_DataFactory.setIasoCustomSetting('DMTO_Endpoint_INT','https://service.ok', 'ServicesPartition', false));
-        settingsToInsert.add(DMT_Test_DataFactory.setIasoCustomSetting('DMT_GrantingTicket','https://validation.ok', 'ServicesPartition', false));
-        settingsToInsert.add(DMT_Test_DataFactory.setIasoCustomSetting('DMT_HPGR_Endpoint','https://group-position.ok', 'ServicesPartition', false));
+        settingsToInsert.add(DMT_UTIL.buildRestServiceUrlSettingRecord(new Map<Schema.SObjectField, Object>{iaso__GBL_Rest_Services_Url__c.Name => 'DMTO_Endpoint_INT', iaso__GBL_Rest_Services_Url__c.iaso__Url__c => 'https://service.ok', iaso__GBL_Rest_Services_Url__c.iaso__Cache_Partition__c => 'ServicesPartition'}));
+        settingsToInsert.add(DMT_UTIL.buildRestServiceUrlSettingRecord(new Map<Schema.SObjectField, Object>{iaso__GBL_Rest_Services_Url__c.Name => 'DMT_GrantingTicket', iaso__GBL_Rest_Services_Url__c.iaso__Url__c => 'https://validation.ok', iaso__GBL_Rest_Services_Url__c.iaso__Cache_Partition__c => 'ServicesPartition'}));
+        settingsToInsert.add(DMT_UTIL.buildRestServiceUrlSettingRecord(new Map<Schema.SObjectField, Object>{iaso__GBL_Rest_Services_Url__c.Name => 'DMT_HPGR_Endpoint', iaso__GBL_Rest_Services_Url__c.iaso__Url__c => 'https://group-position.ok', iaso__GBL_Rest_Services_Url__c.iaso__Cache_Partition__c => 'ServicesPartition'}));
 
         // Perform one single DML reupload
         insert settingsToInsert;
@@ -47,7 +48,8 @@ public class DMT_SnapshotEvaluationVersionsTest {
 
     @isTest
     static void testGetSnapshotEvaluationVersions() {
-        User testUser = [SELECT Id FROM User LIMIT 1];
+        // CIBGLOBALD-4872 - Enhancement fix to existing process: the test creates its own active user instead of taking any org user (an inactive one fails System.runAs)
+        User testUser = DMT_UTIL.createUserRecord(UserInfo.getProfileId());
         String mockRequest = '{"key":"value"}';
 
         Test.startTest();
@@ -137,6 +139,58 @@ public class DMT_SnapshotEvaluationVersionsTest {
         Test.stopTest();
     }
 
+    // Changes been made for CIBGLOBALD-4965 - Exercise real missing-Passport and renderer error paths without mocked HTML.
+    @isTest
+    static void testRendererLogsStayBufferedBeforeSnapshotCallout() {
+        Test.startTest();
+        DMT_AsyncOrchestrator.deferFlush();
+        try {
+            String missingLineId = DMT_Line__c.SObjectType.getDescribe().getKeyPrefix() + '000000000000';
+            Assert.isTrue(DMT_ViewController.getFeatures(missingLineId).isEmpty(), 'A missing Passport has no features.');
+            Assert.areEqual(0, Limits.getQueueableJobs(), 'Missing-Passport logging must not enqueue before the snapshot callout.');
+            Assert.areEqual(1, DMT_AsyncOrchestrator.payloadBuffer.size(), 'The missing-Passport log must be retained.');
+
+            String rendered = DMT_ViewController.loadComponentsForView(null, null, '[]', '', null);
+            Map<String, Object> result = (Map<String, Object>) JSON.deserializeUntyped(rendered);
+            Assert.isTrue(result.containsKey('error'), 'The real renderer must report the invalid view type.');
+            Assert.areEqual(0, Limits.getQueueableJobs(), 'The renderer error handler must not enqueue before the callout.');
+            Assert.areEqual(2, DMT_AsyncOrchestrator.payloadBuffer.size(), 'Both rendering logs must remain buffered.');
+        } finally {
+            DMT_AsyncOrchestrator.resumeFlush();
+        }
+        Assert.isTrue(DMT_AsyncOrchestrator.payloadBuffer.isEmpty(), 'Deferred logs must be scheduled when the scope ends.');
+        Test.stopTest();
+    }
+
+    // Changes been made for CIBGLOBALD-4965 - Restore flushing after failed version creation so later work is not stranded.
+    @isTest
+    static void testFailedVersionRestoresAsyncFlushing() {
+        iaso__GBL_Application_Log__c logRecord = new iaso__GBL_Application_Log__c(
+            Name = 'Failed snapshot log',
+            iaso__Start_Time__c = Datetime.now().addSeconds(-1),
+            iaso__End_Time__c = Datetime.now(),
+            iaso__Message_LTA__c = 'Retained when version creation fails'
+        );
+
+        Test.startTest();
+        DMT_AsyncOrchestrator.enqueue(new DMT_LogApplicationPayload(
+            new List<iaso__GBL_Application_Log__c>{logRecord}
+        ));
+        Boolean creationFailed = false;
+        try {
+            DMT_SnapshotEvaluationVersions.processPostSnapshotEvaluationVersion('{', null, null);
+        } catch (System.JSONException expected) {
+            creationFailed = true;
+        }
+        Assert.isTrue(creationFailed, 'Invalid JSON must still surface the original creation failure.');
+        Assert.areEqual(1, Limits.getQueueableJobs(), 'The finally block must restore flushing after a failure.');
+        Assert.isTrue(DMT_AsyncOrchestrator.payloadBuffer.isEmpty(), 'Pending work must not be stranded after a failure.');
+        Test.stopTest();
+
+        Assert.areEqual(1, [SELECT COUNT() FROM iaso__GBL_Application_Log__c WHERE Name = 'Failed snapshot log'],
+            'Pending logs must still be persisted after a failed version attempt.');
+    }
+
     // CIBGLOBALD-3731: snapshot persistence now sources wrapper.body from the 'HTML' key of the
     // generatePdfJSON response (was 'PDF'). DMT_HPG_Utils.callService short-circuits to a canned
     // Custom Metadata mock in test context (no real HttpRequest is constructed), so the exact bytes
@@ -213,6 +267,81 @@ public class DMT_SnapshotEvaluationVersionsTest {
         Test.stopTest();
 
         Assert.isTrue(result.isEmpty(), 'The selector should return an empty list when the version flag is inactive');
+    }
+
+    @isTest
+    static void testLastGeneratedVersionFormatsAndAvoidsRedundantUpdate() {
+        DMT_Line__c line = [SELECT Id, Line_Id__c FROM DMT_Line__c WHERE Status__c = 'Draft' LIMIT 1];
+
+        Test.startTest();
+        DMT_SnapshotEvaluationVersions.fillLastGeneratedVersionField(
+            line.Line_Id__c, 'Changed products', 'Closed-Won', 'V-4965'
+        );
+        Assert.areEqual('Closed-Won - Changed products - V-4965',
+            [SELECT DMT_LastGeneratedVersionName__c FROM DMT_Line__c WHERE Id = :line.Id].DMT_LastGeneratedVersionName__c);
+        DMT_SnapshotEvaluationVersions.fillLastGeneratedVersionField(line.Line_Id__c, null, 'Closed-Won', 'V-4966');
+        Integer statementsAfterUpdate = Limits.getDmlStatements();
+        DMT_SnapshotEvaluationVersions.fillLastGeneratedVersionField(line.Line_Id__c, '', 'Closed-Won', 'V-4966');
+        Assert.areEqual(statementsAfterUpdate, Limits.getDmlStatements(), 'An unchanged version must not update the line again.');
+        Test.stopTest();
+
+        Assert.areEqual('Closed-Won - V-4966',
+            [SELECT DMT_LastGeneratedVersionName__c FROM DMT_Line__c WHERE Id = :line.Id].DMT_LastGeneratedVersionName__c);
+    }
+
+    @isTest
+    static void testSnapshotBackupRecoveryAndTargetedCleanup() {
+        DMT_Line__c line = [SELECT Id FROM DMT_Line__c WHERE Status__c = 'Draft' LIMIT 1];
+        String html = '<div style="color:blue">Full styled snapshot</div>';
+        insert new List<ContentVersion>{
+            new ContentVersion(
+                Title = 'SNAPSHOT_V-4965', PathOnClient = 'snapshot_V-4965.html',
+                VersionData = Blob.valueOf(html), FirstPublishLocationId = line.Id
+            ),
+            new ContentVersion(
+                Title = 'SNAPSHOT_V-4966', PathOnClient = 'snapshot_V-4966.html',
+                VersionData = Blob.valueOf('<div>Another version</div>'), FirstPublishLocationId = line.Id
+            )
+        };
+
+        Test.startTest();
+        Assert.areEqual(html, DMT_SnapshotEvaluationVersions.getSnapshotContentVersionHtml(line.Id, 'V-4965'));
+        DMT_SnapshotEvaluationVersions.deleteSnapshotContentVersion(line.Id, 'V-4965');
+        Assert.isNull(DMT_SnapshotEvaluationVersions.getSnapshotContentVersionHtml(line.Id, 'V-4965'));
+        Assert.areEqual('<div>Another version</div>',
+            DMT_SnapshotEvaluationVersions.getSnapshotContentVersionHtml(line.Id, 'V-4966'),
+            'Deleting one backup must preserve other versions.');
+        DMT_SnapshotEvaluationVersions.deleteSnapshotContentVersion(line.Id, 'V-4965');
+        Test.stopTest();
+    }
+
+    @isTest
+    static void testGetVersionsResolvesAuthorAndRetainsCode() {
+        iaso__GBL_integration_service__mdt service = [
+            SELECT iaso__Mock_LTA__c FROM iaso__GBL_integration_service__mdt
+            WHERE DeveloperName = 'DMT_GetSnapshotEvaluationVersions'
+        ];
+        DMT_SnapshotEvaluationVersions.GetSnapshotEvaluationVersionsWrapper fixture =
+            (DMT_SnapshotEvaluationVersions.GetSnapshotEvaluationVersionsWrapper) JSON.deserialize(
+                service.iaso__Mock_LTA__c, DMT_SnapshotEvaluationVersions.GetSnapshotEvaluationVersionsWrapper.class
+            );
+        String authorCode = fixture.data.versions[0].user;
+        Assert.isFalse(String.isBlank(authorCode), 'The service fixture must identify a version author.');
+        User author = [SELECT Id, Name FROM User WHERE Email = 'useremail@test.comm' LIMIT 1];
+        author.ID_User__c = authorCode;
+        update author;
+
+        Test.startTest();
+        DMT_SnapshotEvaluationVersions.GetSnapshotEvaluationVersionsWrapper response =
+            (DMT_SnapshotEvaluationVersions.GetSnapshotEvaluationVersionsWrapper) JSON.deserialize(
+                DMT_SnapshotEvaluationVersions.getSnapshotEvaluationVersions('opportunityId=LINE_EXT_001'),
+                DMT_SnapshotEvaluationVersions.GetSnapshotEvaluationVersionsWrapper.class
+            );
+        Test.stopTest();
+
+        Assert.isTrue(response.success);
+        Assert.areEqual(author.Name, response.data.versions[0].user);
+        Assert.areEqual(authorCode, response.data.versions[0].userCode);
     }
 
     /**

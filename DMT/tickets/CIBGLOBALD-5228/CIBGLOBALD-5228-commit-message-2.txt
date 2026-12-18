@@ -1,0 +1,6 @@
+CIBGLOBALD-5228 - Build fix: test failures in the validation of the release, every changed line marked Build fix
+
+- DMT_Passport_Handler.startCase: the five validation checks return SUCCESS false with the error message instead of throwing it, and the catch logs through DMT_AsyncOrchestrator (DMT_LogExceptionPayload) and returns exceptionLogged true, as CIBGLOBALD-4477 left them before a release lost them.
+- DMT_Passport_Handler_test: testBuildOpportunitySanctions and its reused sanction variant query DMT_Associated_Line_Product__r.DMT_Individual_Disposal_Approval__c, which DMT_Passport_Helper.buildOpportunitySanctions reads.
+- DMT_Case_Steps_Controller_Test: testProcessStartNextCaseApprovalLineHappyPath calls Test.startTest() before the Case update, so the Case trigger chain runs with fresh limits (it hit Too many SOQL queries: 101); testAsyncQueueJob_dispatchesOneStartApprovalCasePayloadPerTransaction replaced by testAsyncQueueJob_dispatchesEveryStartApprovalCasePayload, since DMT_AsyncQueueJob runs every DMT_StartApprovalCasePayload of the job.
+- DMT_ViewController_Test: testGetTrackedFieldsLineInfoOther no longer expects DMT_Individual_Disposal_Approval__c, which DMT_OtherLineInfoRenderer no longer shows.

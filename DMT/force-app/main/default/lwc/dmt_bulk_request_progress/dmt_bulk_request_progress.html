@@ -1,0 +1,33 @@
+<!-- CIBGLOBALD-4872 - Progress of a bulk Request run -->
+<template>
+    <lightning-modal-header label={labels.TITLE}></lightning-modal-header>
+
+    <lightning-modal-body>
+        <p class="slds-m-bottom_small">{summary}</p>
+
+        <template lwc:if={status}>
+            <div class="slds-m-bottom_small">
+                <lightning-progress-bar value={progressValue} size="medium"></lightning-progress-bar>
+                <p class="slds-text-body_small slds-m-top_xx-small">{progressText}</p>
+            </div>
+        </template>
+
+        <template lwc:if={isWaitingFirstRead}>
+            <lightning-spinner alternative-text={labels.TITLE} size="small"></lightning-spinner>
+        </template>
+
+        <template lwc:if={hasRows}>
+            <lightning-datatable
+                key-field="key"
+                data={rows}
+                columns={columns}
+                hide-checkbox-column
+                wrap-text-max-lines="3">
+            </lightning-datatable>
+        </template>
+    </lightning-modal-body>
+
+    <lightning-modal-footer>
+        <lightning-button label={labels.CLOSE} variant="brand" onclick={handleClose}></lightning-button>
+    </lightning-modal-footer>
+</template>

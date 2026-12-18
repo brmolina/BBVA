@@ -1,17 +1,57 @@
 @isTest
 public without sharing class DMT_AsyncBatchJobTest {
+    private static final DMT_UtilTestClass DMT_UTIL = new DMT_UtilTestClass();
 
     @TestSetup
     static void makeData(){
-        List<iaso__GBL_Rest_Services_Url__c> settingsToInsert = new List<iaso__GBL_Rest_Services_Url__c>();
-
-        settingsToInsert.add(DMT_Test_DataFactory.setIasoCustomSetting('DMTO_Endpoint_INT','https://service.ok', 'ServicesPartition', false));
-        settingsToInsert.add(DMT_Test_DataFactory.setIasoCustomSetting('DMT_HPGR_Endpoint','https://service.ok', 'ServicesPartition', false));
-        settingsToInsert.add(DMT_Test_DataFactory.setIasoCustomSetting('DMT_GrantingTicket','https://validation.ok', 'ServicesPartition', false));
+        List<iaso__GBL_Rest_Services_Url__c> settingsToInsert = new List<iaso__GBL_Rest_Services_Url__c>{
+            DMT_UTIL.buildRestServiceUrlSettingRecord(new Map<Schema.SObjectField, Object>{iaso__GBL_Rest_Services_Url__c.Name => 'DMTO_Endpoint_INT', iaso__GBL_Rest_Services_Url__c.iaso__Url__c => 'https://service.ok', iaso__GBL_Rest_Services_Url__c.iaso__Cache_Partition__c => 'ServicesPartition'}),
+            DMT_UTIL.buildRestServiceUrlSettingRecord(new Map<Schema.SObjectField, Object>{iaso__GBL_Rest_Services_Url__c.Name => 'DMT_HPGR_Endpoint', iaso__GBL_Rest_Services_Url__c.iaso__Url__c => 'https://service.ok', iaso__GBL_Rest_Services_Url__c.iaso__Cache_Partition__c => 'ServicesPartition'}),
+            DMT_UTIL.buildRestServiceUrlSettingRecord(new Map<Schema.SObjectField, Object>{iaso__GBL_Rest_Services_Url__c.Name => 'DMT_GrantingTicket', iaso__GBL_Rest_Services_Url__c.iaso__Url__c => 'https://validation.ok', iaso__GBL_Rest_Services_Url__c.iaso__Cache_Partition__c => 'ServicesPartition'})
+        };
         insert settingsToInsert;
     }
 
     private class UnsupportedPayload implements DMT_AsyncPayload {}
+
+    // Changes been made for CIBGLOBALD-4965 - Verify nested deferrals retain work and schedule it exactly once after callouts.
+    @isTest
+    static void testOrchestratorDefersNestedFlushes() {
+        iaso__GBL_Application_Log__c logRecord = new iaso__GBL_Application_Log__c(
+            Name = 'Deferred snapshot log',
+            iaso__Start_Time__c = Datetime.now().addSeconds(-1),
+            iaso__End_Time__c = Datetime.now(),
+            iaso__Message_LTA__c = 'Retained until version callouts finish'
+        );
+
+        Test.startTest();
+        DMT_AsyncOrchestrator.deferFlush();
+        try {
+            DMT_AsyncOrchestrator.enqueue(new DMT_LogApplicationPayload(
+                new List<iaso__GBL_Application_Log__c>{logRecord}
+            ));
+            DMT_AsyncOrchestrator.deferFlush();
+            try {
+                DMT_AsyncOrchestrator.flush();
+                Assert.areEqual(0, Limits.getQueueableJobs(), 'No job may be queued before the callouts finish.');
+                Assert.areEqual(1, DMT_AsyncOrchestrator.payloadBuffer.size(), 'Deferred flush must retain the payload.');
+            } finally {
+                DMT_AsyncOrchestrator.resumeFlush();
+            }
+            Assert.areEqual(0, Limits.getQueueableJobs(), 'An inner scope must not flush the outer scope.');
+            Assert.areEqual(1, DMT_AsyncOrchestrator.payloadBuffer.size(), 'Nested scope must retain the payload.');
+        } finally {
+            DMT_AsyncOrchestrator.resumeFlush();
+        }
+        Assert.areEqual(1, Limits.getQueueableJobs(), 'The outer scope must schedule the retained payload.');
+        Assert.isTrue(DMT_AsyncOrchestrator.payloadBuffer.isEmpty(), 'The scheduled payload must leave the buffer.');
+        DMT_AsyncOrchestrator.flush();
+        Assert.areEqual(1, Limits.getQueueableJobs(), 'Flushing again must not duplicate the job.');
+        Test.stopTest();
+
+        Assert.areEqual(1, [SELECT COUNT() FROM iaso__GBL_Application_Log__c WHERE Name = 'Deferred snapshot log'],
+            'The deferred log must actually be persisted once.');
+    }
 
     @isTest
     static void testDispatcherLogExceptionAndApplicationLog() {
@@ -353,5 +393,76 @@ public without sharing class DMT_AsyncBatchJobTest {
         Test.stopTest();
 
         Assert.isTrue(threw, 'A non-204 response must throw so the caller logs the failure.');
+    }
+
+    /**
+     * @description CIBGLOBALD-4872 - DMT_AsyncQueueJob dispatches one DMT_AsyncCalloutPayload inline, before the
+     *              payloads without callouts, and hands every other callout payload back to the orchestrator.
+     */
+    @isTest
+    static void testQueueJobDispatchesOneCalloutPayloadFirst() {
+        DMT_LogExceptionPayload log = new DMT_LogExceptionPayload('Test', 'Trace', 1, 'Type', 'Class', 'method', 'DMT', 'Object');
+        DMT_PassportPayload firstRefresh = new DMT_PassportPayload(null, null, 'DMTO_EvaluationLine');
+        DMT_ConsumptionReassignPayload secondCallout = new DMT_ConsumptionReassignPayload(new Map<String, Object>(), 'T049321');
+        DMT_AsyncOrchestrator.payloadBuffer.clear();
+
+        Test.startTest();
+        List<DMT_AsyncPayload> inline = DMT_AsyncQueueJob.selectInlinePayloads(
+            new List<DMT_AsyncPayload>{ log, firstRefresh, secondCallout }
+        );
+        Test.stopTest();
+
+        Assert.areEqual(2, inline.size(), 'One callout payload and the payload without callout run inline');
+        Assert.areEqual(firstRefresh, inline[0], 'The callout payload runs first, before any DML of the transaction');
+        Assert.areEqual(log, inline[1], 'The payload without callout runs after it');
+        Assert.areEqual(1, DMT_AsyncOrchestrator.payloadBuffer.size(), 'The second callout payload goes back to the orchestrator');
+        Assert.areEqual(secondCallout, DMT_AsyncOrchestrator.payloadBuffer[0], 'It gets its own transaction');
+
+        // A job holding a single callout payload dispatches it alone
+        List<DMT_AsyncPayload> single = DMT_AsyncQueueJob.selectInlinePayloads(new List<DMT_AsyncPayload>{ firstRefresh });
+        Assert.areEqual(1, single.size(), 'The only callout payload runs inline');
+    }
+
+    /**
+     * @description CIBGLOBALD-4872 - The payloads whose handlers make a callout carry the DMT_AsyncCalloutPayload marker,
+     *              so DMT_AsyncQueueJob gives each its own transaction.
+     */
+    @isTest
+    static void testCalloutPayloadsCarryTheMarker() {
+        List<DMT_AsyncPayload> calloutPayloads = new List<DMT_AsyncPayload>{
+            new DMT_PassportPayload(null, null, 'DMTO_EvaluationLine'),
+            new DMT_ConsumptionReassignPayload(new Map<String, Object>(), 'T049321'),
+            new DMT_IntegrationRetryPayload('DMT_Line__c', 'update', 'v1', 'seed', new List<Id>(), 1),
+            new DMT_GetHtmlForSendEmailNotifPayload(null, 'Line'),
+            new DMT_CoreDocumentsUploadPayload(null, 'file', 'base64')
+        };
+
+        Test.startTest();
+        Integer marked = 0;
+        for (DMT_AsyncPayload payload : calloutPayloads) {
+            marked += payload instanceof DMT_AsyncCalloutPayload ? 1 : 0;
+        }
+        Boolean logMarked = new DMT_LogExceptionPayload('m', 's', 1, 't', 'c', 'm', 'DMT', 'o') instanceof DMT_AsyncCalloutPayload;
+        Test.stopTest();
+
+        Assert.areEqual(calloutPayloads.size(), marked, 'Every payload that makes a callout carries the marker');
+        Assert.isFalse(logMarked, 'A payload without callout does not');
+    }
+
+    /**
+     * @description CIBGLOBALD-4872 - DMT_AsyncBatchJob hands a DMT_AsyncCalloutPayload to its own DMT_AsyncQueueJob
+     *              instead of running it in the batch execute (the iaso log after the callout cannot run in a batch).
+     *              No Test.startTest/stopTest: the enqueued job is only counted, not run.
+     */
+    @isTest
+    static void testBatchHandsCalloutPayloadToOwnQueueable() {
+        DMT_AsyncOrchestrator.payloadBuffer.clear();
+        DMT_AsyncBatchJob job = new DMT_AsyncBatchJob(new List<DMT_AsyncPayload>());
+        Integer queueablesBefore = Limits.getQueueableJobs();
+
+        job.execute(null, new List<DMT_AsyncPayload>{ new DMT_PassportPayload(null, null, 'DMTO_EvaluationLine') });
+
+        Assert.areEqual(queueablesBefore + 1, Limits.getQueueableJobs(), 'The callout payload is enqueued in its own DMT_AsyncQueueJob');
+        Assert.isTrue(DMT_AsyncOrchestrator.payloadBuffer.isEmpty(), 'Nothing is left in the buffer');
     }
 }

@@ -2,7 +2,14 @@ import { api, track } from "lwc";
 import LightningModal from "lightning/modal";
 import getModifyPayload from "@salesforce/apex/DMT_LinesBulkActionController.getModifyPayload";
 import saveModifiedLines from "@salesforce/apex/DMT_LinesBulkActionController.saveModifiedLines";
+// CIBGLOBALD-4872 - Save and Request: same save, then the bulk Request of the same lines
+import saveAndRequest from "@salesforce/apex/DMT_BulkRequestController.saveAndRequest";
+import SAVE_AND_REQUEST_LABEL from "@salesforce/label/c.dmt_cl_BulkRequest_SaveAndRequest";
+import BulkRequestProgress from "c/dmt_bulk_request_progress"; // CIBGLOBALD-4872
 import { ShowToastEvent } from "lightning/platformShowToastEvent";
+// CIBGLOBALD-4872 - Enhancement fix to existing process: connectedCallback calls loadStyle(this, DMT_Styles) without importing them ("loadStyle is not defined" when the modal opens)
+import { loadStyle } from "lightning/platformResourceLoader";
+import DMT_Styles from "@salesforce/resourceUrl/DMT_Styles";
 
 const TREASURY_TEMPLATE_TYPE = "TL";
 const DMT_LINE_OBJECT = "DMT_Line__c";
@@ -15,6 +22,8 @@ const AMOUNT_MERGE_TEMPLATE = "OL";
 const LINE_AMOUNT_FIELD = "Amount__c";
 const RISK_AMOUNT_FIELD = "DMT_Amount__c";
 const DERIVATIVES_AMOUNT_FIELD = "DMT_DerivativesAmount__c";
+const PERU_GEOGRAPHY = "PE";
+const PERU_GEOGRAPHY_NAME = "PERU";
 
 export default class DmtModifyLinesModal extends LightningModal {
   @api lineIds = [];
@@ -23,7 +32,16 @@ export default class DmtModifyLinesModal extends LightningModal {
   @track bulkInputsByTable = {};
   activeBulkEditorKey;
 
-  isLoading = false;
+  // CIBGLOBALD-4872 - Enhancement to existing process: while the spinner shows (isLoading), the modal cannot be closed
+  // with the X button or ESC (LightningModal disableClose); the Cancel button is disabled in the template
+  _isLoading = false;
+  get isLoading() {
+    return this._isLoading;
+  }
+  set isLoading(value) {
+    this._isLoading = value;
+    this.disableClose = value;
+  }
   loadingMessage = "Loading selected lines...";
 
   async connectedCallback() {
@@ -33,6 +51,12 @@ export default class DmtModifyLinesModal extends LightningModal {
 
   get hasRows() {
     return Array.isArray(this.rows) && this.rows.length > 0;
+  }
+
+  // CIBGLOBALD-4872 - Enhancement to existing process: Save and Save and Request are disabled while loading or saving
+  // and when no lines are available to modify
+  get isSaveDisabled() {
+    return this.isLoading || !this.hasRows;
   }
 
   get tableGroups() {
@@ -63,7 +87,10 @@ export default class DmtModifyLinesModal extends LightningModal {
       });
 
       const riskSection = this.getRiskTermSection(row);
-      const riskRecords = riskSection?.records || [];
+      const hideDerivativesSection = this.shouldHideDerivativesForRow(row);
+      const riskRecords = hideDerivativesSection
+        ? []
+        : riskSection?.records || [];
 
       // For both TL and non-TL templates, register risk term columns
       riskRecords.forEach((record) => {
@@ -84,7 +111,11 @@ export default class DmtModifyLinesModal extends LightningModal {
       });
 
       // Register Derivatives Amount column for Treasury Lines
-      if (templateType === TREASURY_TEMPLATE_TYPE && row.derivativesAmount !== undefined) {
+      if (
+        templateType === TREASURY_TEMPLATE_TYPE &&
+        row.derivativesAmount !== undefined &&
+        !this.shouldHideDerivativesForRow(row)
+      ) {
         this.registerDerivativesAmountColumn(group);
       }
 
@@ -179,7 +210,10 @@ export default class DmtModifyLinesModal extends LightningModal {
         tableRows,
         rowCount: tableRows.length,
         lineCount: group.lineEntries.length,
-        hasRiskRows: group.riskRowCount > 0
+        // Changes been made for CIBGLOBALD-3952: Hide Product Name for TL tables.
+        hasRiskRows:
+          group.riskRowCount > 0 &&
+          group.templateType !== TREASURY_TEMPLATE_TYPE
       };
     });
   }
@@ -335,6 +369,8 @@ return {
   endTermRiskTermId: this.getLastRiskTermIdForTL(row, relatedSections) || row.endTermRiskTermId || null,
   derivativesAmountDisplay: this.formatAmount(row.derivativesAmount),
   derivativesCurrencyIsoCode: row.currencyIsoCode || "",
+  bookingGeography: row.bookingGeography || "",
+  recordTypeDeveloperName: row.recordTypeDeveloperName || "",
   values: { ...(row.values || {}) },
   initialValues: lineInitialValues,
   cells,
@@ -503,10 +539,39 @@ return {
   }
 
   hasEditableDerivativesAmount(row) {
+    if (this.shouldHideDerivativesForRow(row)) {
+      return false;
+    }
+
     return Boolean(row?.endTermRiskTermId) &&
       row.derivativesAmount !== null &&
       row.derivativesAmount !== undefined &&
       row.derivativesAmount !== "";
+  }
+
+  shouldHideDerivativesForRow(row) {
+    const geography = this.normalizeRuleValue(row?.bookingGeography);
+    const recordTypeDeveloperName = this.normalizeRuleValue(
+      row?.recordTypeDeveloperName
+    );
+
+    const isPeru =
+      geography === PERU_GEOGRAPHY || geography === PERU_GEOGRAPHY_NAME;
+    const isSettlement = recordTypeDeveloperName.includes("SETTLEMENT");
+
+    return isPeru && isSettlement;
+  }
+
+  normalizeRuleValue(value) {
+    if (value === null || value === undefined) {
+      return "";
+    }
+
+    return String(value)
+      .normalize("NFD")
+      .replace(/[\u0300-\u036f]/g, "")
+      .trim()
+      .toUpperCase();
   }
 
   hasEditableTreasuryEndTerm(row) {
@@ -1347,9 +1412,19 @@ return {
       this.loadingMessage = "Modifying selected lines...";
 
       const rowsToSave = (this.rows || []).map((row) => {
+        const hideDerivativesSection = this.shouldHideDerivativesForRow(row);
+
         let relatedSectionsToSave = (row.relatedSections || []).map(
           (section) => {
             let recordsToSave = (section.records || []);
+
+            if (
+              hideDerivativesSection &&
+              row.templateType === TREASURY_TEMPLATE_TYPE &&
+              section.objectApiName === RISK_LINE_TERM_OBJECT
+            ) {
+              recordsToSave = [];
+            }
 
             // For Treasury Lines, only include the last risk record
             if (
@@ -1404,6 +1479,7 @@ return {
           row.derivativesAmount !== undefined &&
           row.derivativesAmount !== null &&
           row.derivativesAmount !== "" &&
+          !this.shouldHideDerivativesForRow(row) &&
           this.areValuesDifferent(row.derivativesAmount, row.initialDerivativesAmount, "number")
         ) {
           payload.derivativesAmount = row.derivativesAmount;
@@ -1412,10 +1488,29 @@ return {
         return payload;
       });
 
+      // CIBGLOBALD-4872 - Save and Request saves the same rows and starts the bulk Request; the parent opens its progress
+      if (this.requestAfterSave) {
+        const runId = await saveAndRequest({ rows: rowsToSave });
+        // CIBGLOBALD-4872 - the progress modal opens on top of this one (still showing its spinner); this one closes when
+        // the progress modal is on screen (event opened), so there is no gap between the two. The parent waits for the
+        // progress modal to close (progressModal)
+        let progressModal;
+        await new Promise((resolve) => {
+            progressModal = BulkRequestProgress.open({ size: "medium", runId, onopened: resolve });
+            // Fallback: this modal closes anyway if the event does not arrive
+            // eslint-disable-next-line @lwc/lwc/no-async-operation
+            setTimeout(resolve, 1500);
+        });
+        this.disableClose = false; // CIBGLOBALD-4872 - close() is ignored while disableClose is true
+        this.close({ action: "savedAndRequested", runId, progressModal });
+        return;
+      }
+
       await saveModifiedLines({
         rows: rowsToSave
       });
 
+      this.disableClose = false; // CIBGLOBALD-4872 - close() is ignored while disableClose is true
       this.close("saved");
     } catch (error) {
       this.showToast(
@@ -1425,7 +1520,17 @@ return {
       );
     } finally {
       this.isLoading = false;
+      this.requestAfterSave = false; // CIBGLOBALD-4872
     }
+  }
+
+  // CIBGLOBALD-4872 - Save and Request button: the Save flow with the bulk Request after it
+  saveAndRequestLabel = SAVE_AND_REQUEST_LABEL;
+  requestAfterSave = false;
+
+  handleSaveAndRequest() {
+    this.requestAfterSave = true;
+    return this.handleSave();
   }
 
   handleCancel() {

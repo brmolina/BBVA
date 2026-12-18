@@ -21,8 +21,12 @@ global with sharing class DMT_Passport_Handler implements Callable {
     }
 
     private static Object invokeMethod(String methodName, Map<String, Object> inputMap, Map<String, Object> outMap, Map<String, Object> options) {
-        String objectName = DMT_Passport_Helper.objectNameById(String.valueOf(inputMap.get('recordId')));
+        return invokeMethod(methodName, inputMap, outMap, options, UserInfo.getUserId());
+    }
 
+    private static Object invokeMethod(String methodName, Map<String, Object> inputMap, Map<String, Object> outMap, Map<String, Object> options, Id initiatingUserId) {
+        // Changes been made for CIBGLOBALD-4741
+        // Preserve refreshInformation for legacy FlexCard callers; Treasury Line Info no longer invokes it.
         if(methodName =='refreshInformation'){
 
             outMap.put('result', true);
@@ -38,6 +42,8 @@ global with sharing class DMT_Passport_Handler implements Callable {
 
         } else {
 
+            // Changes been made for CIBGLOBALD-4741
+            String objectName = DMT_Passport_Helper.objectNameById(String.valueOf(inputMap.get('recordId')));
             String objectId;
             outMap.put('result', true);
             outMap.put('message', '');
@@ -54,7 +60,7 @@ global with sharing class DMT_Passport_Handler implements Callable {
                 }
             }
             system.debug('antes hpg');
-            String payload = DMT_Passport_Helper.setPayloadPassport(objectId, (String)inputMap.get('clientsGroup'));
+            String payload = DMT_Passport_Helper.setPayloadPassport(objectId, (String)inputMap.get('clientsGroup'), initiatingUserId);
             system.debug('despues hpg');
             Map<String, Object> requestMap = new Map<String, Object> {'payload' => payload};
 
@@ -263,6 +269,7 @@ global with sharing class DMT_Passport_Handler implements Callable {
 
             if (lineOppId == null) {
                 errorMessage=TXT_ERROR_MSG_RECORD_NOT_FOUND + externalLineid;
+                // CIBGLOBALD-5228 - Build fix: returns the error instead of throwing it, as CIBGLOBALD-4477 left it (lost in a release)
                 result.put(SUCCESS, false);
                 result.put(MESSAGE, errorMessage);
                 return result;
@@ -272,6 +279,7 @@ global with sharing class DMT_Passport_Handler implements Callable {
 
             if (approverQueueId == null) {
                 errorMessage=TXT_ERROR_MSG_NO_APPROVER;
+                // CIBGLOBALD-5228 - Build fix: returns the error instead of throwing it, as CIBGLOBALD-4477 left it (lost in a release)
                 result.put(SUCCESS, false);
                 result.put(MESSAGE, errorMessage);
                 return result;
@@ -279,6 +287,7 @@ global with sharing class DMT_Passport_Handler implements Callable {
 
             if (taskType == null || taskType.isEmpty()) {
                 errorMessage=TXT_ERROR_MSG_NO_TASK_TYPE;
+                // CIBGLOBALD-5228 - Build fix: returns the error instead of throwing it, as CIBGLOBALD-4477 left it (lost in a release)
                 result.put(SUCCESS, false);
                 result.put(MESSAGE, errorMessage);
                 return result;
@@ -287,6 +296,7 @@ global with sharing class DMT_Passport_Handler implements Callable {
 
             if(taskType[0].DMT_ApprovalEdit__c && !approvalEditTasks.isEmpty() && line != null && line.DMT_Status_Completed__c == DMT_Constants.APPROVAL){
                 errorMessage='The approver ' + approvalEditTasks[0].Owner.Name +' with the task ' + approvalEditTasks[0].DMT_Task_Type__r.Name + ' is blocking the approval editing of the line';
+                // CIBGLOBALD-5228 - Build fix: returns the error instead of throwing it, as CIBGLOBALD-4477 left it (lost in a release)
                 result.put(SUCCESS, false);
                 result.put(MESSAGE, errorMessage);
                 return result;
@@ -294,6 +304,7 @@ global with sharing class DMT_Passport_Handler implements Callable {
 
             if(!featureCase.isEmpty()){
                 errorMessage=TXT_ERROR_MSG_FEATURE_STARTED;
+                // CIBGLOBALD-5228 - Build fix: returns the error instead of throwing it, as CIBGLOBALD-4477 left it (lost in a release)
                 result.put(SUCCESS, false);
                 result.put(MESSAGE, errorMessage);
                 return result;
@@ -314,6 +325,7 @@ global with sharing class DMT_Passport_Handler implements Callable {
             return result;
 
         } catch (Exception e) {
+            // CIBGLOBALD-5228 - Build fix: this catch block (CIBGLOBALD-4477) and the exceptionLogged flag below were lost in a release
             // CIBGLOBALD-4477 - goes through the orchestrator rather than Database.executeBatch: executeBatch is illegal
             // when startCase is reached from a Batch execute (DMT_AsyncBatchJob) and would replace the
             // real error with an AsyncException. The orchestrator picks a legal context (Batch,
@@ -323,8 +335,8 @@ global with sharing class DMT_Passport_Handler implements Callable {
             DMT_AsyncOrchestrator.flush();
 
             result.put(SUCCESS, false);
-            result.put(MESSAGE, String.isBlank(errorMessage) ? e.getMessage() : errorMessage);
-            result.put('exceptionLogged', true);
+            result.put(MESSAGE, String.isBlank(errorMessage) ? e.getMessage() : errorMessage); // CIBGLOBALD-5228 - Build fix
+            result.put('exceptionLogged', true); // CIBGLOBALD-5228 - Build fix
             return result;
 
 
@@ -456,11 +468,17 @@ global with sharing class DMT_Passport_Handler implements Callable {
                 'clientsGroup' => clientsGroupJson
             };
             
-            invokeMethod(null, inputMap, outMap, null);
+            invokeMethod(null, inputMap, outMap, null, payload.initiatingUserId);
 
             // If the service reports a business failure
             if (outMap.get('result') == false) {
                 markAsObsolete(passportRecordId);
+            }
+
+            // CIBGLOBALD-4872 - refresh of a bulk Request run: start the first approval Case after the Passport is saved
+            if (String.isNotBlank(payload.bulkRequestRunId)) {
+                DMT_BulkRequestService.afterPassportRefresh(payload.recordId, payload.bulkRequestRunId,
+                    outMap.get('result') != false, DMT_BulkRequestService.refreshFailureMessage(outMap));
             }
 
             System.debug('LOG-APEX: Trigger-initiated passport update finished.');
@@ -473,14 +491,19 @@ global with sharing class DMT_Passport_Handler implements Callable {
                 System.debug(LoggingLevel.ERROR, 'StackTrace: ' + e.getStackTraceString());
                 markAsObsolete(passportRecordId);
             }
+
+            // CIBGLOBALD-4872 - refresh of a bulk Request run that failed: the run restores the line and reports it
+            if (String.isNotBlank(payload.bulkRequestRunId)) {
+                DMT_BulkRequestService.afterPassportRefresh(payload.recordId, payload.bulkRequestRunId, false, e.getMessage());
+            }
             
             // We still throw the error so the AsyncBatchJob catches it and writes it to DES_Exceptions__b
             throw e; 
         }
     }
 
-    @TestVisible
-    private static void markAsObsolete(Id passportId) {
+    @AuraEnabled
+    public static void markAsObsolete(Id passportId) {
         if (passportId == null) {
             return;
         }

@@ -1,0 +1,20 @@
+Sobre la CIBGLOBALD-4851, he reproducido en PRE2 tu carga de PREPRO con los mismos 3 ficheros, solo la previsualización, sin Process (no se guardó nada).
+
+Qué pasa:
+- Fichero de Lines (704 filas): carga en unos 23 s, quedan 688 líneas y el botón Process sale habilitado.
+- Fichero de Risk Line Terms (1.881 filas): la página se queda bloqueada unos 4 min 13 s.
+- Fichero de Line Product Items (1.697 filas): bloqueada unos 9 min 18 s.
+- Después de esos ~15 minutos la pantalla responde y el botón Process está ahí y habilitado. Lo que viste es la pantalla congelada, no la falta del botón.
+
+Causa: es un problema de rendimiento de la LWC dmt_bulk_import en la previsualización. Para calcular la columna Validation / Status Change de cada línea, vuelve a agrupar por línea todas las filas de los ficheros de productos, varias veces por línea y en cada refresco de pantalla (unos 10 millones de copias de filas con estos volúmenes). Con los ficheros de prueba de QA (5 líneas) no se notaba. El guardado (Process) ya va en background con el batch y no tiene este problema.
+
+Datos de los ficheros (comportamiento correcto, no es la causa):
+1. 8 Line_Id__c repetidos en el fichero de Lines (ej. IFIT00LIN12762581ES, filas 95 y 97): la pantalla quita las dos filas con un aviso, y por eso también rechaza sus productos (26 Risk Line Terms y 24 Line Product Items).
+2. 75 líneas que están en los ficheros de productos pero no en el de Lines (192 Risk Line Terms y 77 Line Product Items). La fila 21 de tu mensaje (IFIT00LIN14162124ES) es una de ellas. Si quieres te paso la lista.
+3. Las líneas con cliente que no existe salen como Will not be saved y no bloquean el resto.
+
+Propuesta: corregirlo solo en la LWC, agrupando los productos por línea una vez cada vez que cambia un fichero y reutilizándolo, sin cambiar el comportamiento ni los mensajes. Lo probaría en DEV con tus 3 ficheros (tiempos antes y después) y repetiría la regresión de la 4851.
+
+Preguntas:
+1. ¿Lo hacemos en esta misma CIBGLOBALD-4851 o abrimos un ticket nuevo?
+2. Yo lo trataría como bug, porque con volúmenes reales la pantalla no se puede usar. ¿Lo ves igual o prefieres registrarlo como mejora?

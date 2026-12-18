@@ -1,4 +1,4 @@
-public with sharing class DMT_IntegrationRetryPayload implements DMT_AsyncPayload {
+public with sharing class DMT_IntegrationRetryPayload implements DMT_AsyncCalloutPayload { // CIBGLOBALD-4872 - Enhancement fix to existing process: callout payload (DMT_AsyncCalloutPayload), one per transaction in DMT_AsyncQueueJob
     public String objectApi { get; set; }
     public String operation { get; set; }
     public String version { get; set; }

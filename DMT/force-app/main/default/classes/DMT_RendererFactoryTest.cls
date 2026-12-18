@@ -7,19 +7,34 @@ public class DMT_RendererFactoryTest {
     // record (not just its RecordTypeId) so a renderer can branch on any of its own fields - these
     // helpers build the minimal record each test needs.
     private static DMT_Line__c treasuryLine() {
-        return DMT_UTIL.buildLine(new Map<Schema.SObjectField, Object>{
+        Account acc = DMT_UTIL.createAccount(
+            new Map<Schema.SObjectField, Object>{
+                Account.Name => 'ACME Corp'
+            }
+        );
+        return DMT_UTIL.buildLine(acc.Id, new Map<Schema.SObjectField, Object>{
             DMT_Line__c.RecordTypeId => DMT_UtilTestClassConstants.DEFAULT_TREASURY_LINE_RECORD_TYPE_ID
         });
     }
 
     private static DMT_Line__c otherProductsLine() {
-        return DMT_UTIL.buildLine(new Map<Schema.SObjectField, Object>{
+        Account acc = DMT_UTIL.createAccount(
+            new Map<Schema.SObjectField, Object>{
+                Account.Name => 'ACME Corp'
+            }
+        );
+        return DMT_UTIL.buildLine(acc.Id, new Map<Schema.SObjectField, Object>{
             DMT_Line__c.RecordTypeId => DMT_UtilTestClassConstants.DEFAULT_OTHER_LINE_RECORD_TYPE_ID
         });
     }
 
     private static DMT_Line__c sanctionLine() {
-        return DMT_UTIL.buildLine(new Map<Schema.SObjectField, Object>{
+        Account acc = DMT_UTIL.createAccount(
+            new Map<Schema.SObjectField, Object>{
+                Account.Name => 'ACME Corp'
+            }
+        );
+        return DMT_UTIL.buildLine(acc.Id, new Map<Schema.SObjectField, Object>{
             DMT_Line__c.RecordTypeId => DMT_UtilTestClassConstants.DEFAULT_RISK_APPROVAL_LINE_RECORD_TYPE_ID
         });
     }

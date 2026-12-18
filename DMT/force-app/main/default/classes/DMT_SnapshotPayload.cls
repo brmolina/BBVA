@@ -1,4 +1,4 @@
-public class DMT_SnapshotPayload implements DMT_AsyncPayload {
+public class DMT_SnapshotPayload implements DMT_AsyncCalloutPayload { // CIBGLOBALD-4872 - Enhancement fix to existing process: callout payload (DMT_AsyncCalloutPayload), one per transaction in DMT_AsyncQueueJob
     public DMT_SnapshotEvaluationVersions.PostRequestWrapperClass request { get; set; }
     public Id recordId { get; set; }
     public String type { get; set; }

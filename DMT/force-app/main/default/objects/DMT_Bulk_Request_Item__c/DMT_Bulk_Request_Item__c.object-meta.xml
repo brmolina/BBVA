@@ -1,0 +1,24 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<CustomObject xmlns="http://soap.sforce.com/2006/04/metadata">
+    <!-- CIBGLOBALD-4872 -->
+    <deploymentStatus>Deployed</deploymentStatus>
+    <description>CIBGLOBALD-4872 - One row per record of a bulk Request run (Deal Management Multi-actions): step reached, result and error. Feeds the progress modal and the report email; deleted 24 hours after the report email is sent by the flow DMT_Bulk_Request_Item_Cleanup.</description>
+    <enableActivities>false</enableActivities>
+    <enableBulkApi>true</enableBulkApi>
+    <enableFeeds>false</enableFeeds>
+    <enableHistory>false</enableHistory>
+    <enableReports>false</enableReports>
+    <enableSearch>false</enableSearch>
+    <enableSharing>true</enableSharing>
+    <enableStreamingApi>true</enableStreamingApi>
+    <externalSharingModel>Private</externalSharingModel>
+    <label>DMT Bulk Request Item</label>
+    <nameField>
+        <displayFormat>BRI-{000000}</displayFormat>
+        <label>Reference</label>
+        <type>AutoNumber</type>
+    </nameField>
+    <pluralLabel>DMT Bulk Request Items</pluralLabel>
+    <sharingModel>Private</sharingModel>
+    <visibility>Public</visibility>
+</CustomObject>

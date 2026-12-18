@@ -15,6 +15,9 @@ public without sharing class DMT_AsyncBatchJob implements Database.Batchable<DMT
             if (p instanceof DMT_LogExceptionPayload) {
                 // If it's already a log, add to list for bulk handling
                 existingLogsToPublish.add((DMT_LogExceptionPayload)p);
+            // CIBGLOBALD-4872 - Enhancement fix to existing process: a payload that makes a callout (DMT_AsyncCalloutPayload) runs in its own DMT_AsyncQueueJob, not in the batch execute, because the iaso log after the callout uses @future or a Queueable and neither works inside a batch execute
+            } else if (p instanceof DMT_AsyncCalloutPayload && Limits.getQueueableJobs() < Limits.getLimitQueueableJobs()) {
+                System.enqueueJob(new DMT_AsyncQueueJob(new List<DMT_AsyncPayload>{ p }));
             } else {
                 // Functional Payload (Snapshot/Passport)
                 try {

@@ -72,7 +72,7 @@ public with sharing class DMT_LinesBulkActionController {
         @AuraEnabled public String lineName { get; set; }
         @AuraEnabled public String lineUrl { get; set; }
         @AuraEnabled public String templateType { get; set; }
-        @AuraEnabled public Object derivativesAmount { get; set; }
+                @AuraEnabled public Object derivativesAmount { get; set; }
         @AuraEnabled public String endTerm { get; set; }
         @AuraEnabled public Id endTermRiskTermId { get; set; }
         @AuraEnabled public Map<String, Object> values { get; set; }
@@ -1948,7 +1948,6 @@ public with sharing class DMT_LinesBulkActionController {
                 updatedRecords.add(record);
             }
         }
-
         
         return updatedRecords;
     }

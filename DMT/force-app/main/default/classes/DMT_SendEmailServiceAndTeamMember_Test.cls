@@ -1,5 +1,6 @@
 @IsTest
 private class DMT_SendEmailServiceAndTeamMember_Test {
+    private static final DMT_UtilTestClass DMT_UTIL = new DMT_UtilTestClass();
 
     @TestSetup
     static void setupData() {
@@ -10,18 +11,22 @@ private class DMT_SendEmailServiceAndTeamMember_Test {
         User teamUser = [SELECT Id FROM User WHERE Email = 'useremail@test.comm' LIMIT 1];
         DMT_Line__c line = [SELECT Id FROM DMT_Line__c WHERE Status__c = 'Draft' LIMIT 1];
 
-        insert new DMT_TeamMember__c(
-            Line__c = line.Id,
-            User__c = teamUser.Id,
-            DMT_ApprovalEdit__c = true,
-            AccessLevel__c = 'Edit'
+        DMT_UTIL.createTeamMemberRecord(
+            new Map<Schema.SObjectField, Object>{
+                DMT_TeamMember__c.Line__c => line.Id,
+                DMT_TeamMember__c.User__c => teamUser.Id,
+                DMT_TeamMember__c.DMT_ApprovalEdit__c => true,
+                DMT_TeamMember__c.AccessLevel__c => 'Edit'
+            }
         );
 
-        insert new DMT_TeamMember__c(
-            Opportunity__c = opp.Id,
-            User__c = teamUser.Id,
-            DMT_ApprovalEdit__c = true,
-            AccessLevel__c = 'Edit'
+        DMT_UTIL.createTeamMemberRecord(
+            new Map<Schema.SObjectField, Object>{
+                DMT_TeamMember__c.Opportunity__c => opp.Id,
+                DMT_TeamMember__c.User__c => teamUser.Id,
+                DMT_TeamMember__c.DMT_ApprovalEdit__c => true,
+                DMT_TeamMember__c.AccessLevel__c => 'Edit'
+            }
         );
     }
 

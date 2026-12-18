@@ -3,13 +3,19 @@
     <!-- CIBGLOBALD-5228 - Bulk Import components that carry the CIBGLOBALD-5228 marker. Order: DMT_Line_Helper before
          DMT_BulkImportBatch (the batch calls its public validateTermGroup), each class before its test class, Apex before
          the LWC that calls it. DMT_BulkImportController_Test needs DMT_BulkImportOuParticipantsBatch_Test (unchanged, in the
-         org) among the tests of the deploy to cover the controller. -->
+         org) among the tests of the deploy to cover the controller. DMT_Passport_Handler: build fix only (startCase failures
+         returned + CIBGLOBALD-4477 catch block, lost in a release; checked by DMT_Case_Steps_Controller_Test). Build fix test classes
+         (lines marked CIBGLOBALD-5228): DMT_Passport_Handler_test, DMT_Case_Steps_Controller_Test, DMT_ViewController_Test. -->
     <types>
         <members>DMT_Line_Helper</members>
         <members>DMT_BulkImportBatch</members>
         <members>DMT_BulkImportBatch_Test</members>
         <members>DMT_BulkImportController</members>
         <members>DMT_BulkImportController_Test</members>
+        <members>DMT_Passport_Handler</members>
+        <members>DMT_Passport_Handler_test</members>
+        <members>DMT_Case_Steps_Controller_Test</members>
+        <members>DMT_ViewController_Test</members>
         <name>ApexClass</name>
     </types>
     <types>

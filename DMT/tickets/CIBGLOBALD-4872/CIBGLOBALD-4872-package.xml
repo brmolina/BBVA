@@ -1,10 +1,86 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <Package xmlns="http://soap.sforce.com/2006/04/metadata">
-    <!-- Order: DMT_Line_Helper before its test class (the test calls the Line trigger that uses the helper). -->
+    <!-- Order: the object and its fields before the flow and the Apex that use them; DMT_AsyncCalloutPayload before the
+         payloads that implement it; DMT_AsyncQueueJob and DMT_AsyncBatchJob call each other (deploy them together); DMT_BulkRequest_Selector and DMT_BulkRequestService call each other (deploy them together); DMT_Case_Steps_Controller,
+         DMT_BulkRequestChunkJob and DMT_BulkRequestService before DMT_Passport_Handler (it calls the service; the
+         service and the job call each other: deploy them together); each class before its test class; the labels and the Apex controller before the LWCs that import them.
+         Permission set DMT_CommercialActivity: entries added by hand (one-line format), not listed here.
+         Not listed on purpose: dmtDealManagementWorkspace (its refreshlines handler is staged by Alvaro in his branch);
+         DMT_PassportInitiatorTest (DEV-only class of another developer, compile fix kept in DEV only). -->
     <types>
+        <members>DMT_Bulk_Request_Item__c</members>
+        <name>CustomObject</name>
+    </types>
+    <types>
+        <members>DMT_Bulk_Request_Item__c.DMT_Error__c</members>
+        <members>DMT_Bulk_Request_Item__c.DMT_Original_Status__c</members>
+        <members>DMT_Bulk_Request_Item__c.DMT_Record_Id__c</members>
+        <members>DMT_Bulk_Request_Item__c.DMT_Run_Id__c</members>
+        <members>DMT_Bulk_Request_Item__c.DMT_Status__c</members>
+        <members>DMT_Bulk_Request_Item__c.DMT_Step__c</members>
+        <members>DMT_Bulk_Request_Item__c.DMT_Summary_Sent__c</members>
+        <name>CustomField</name>
+    </types>
+    <types>
+        <members>DMT_Bulk_Request_Item_Cleanup</members>
+        <name>Flow</name>
+    </types>
+    <types>
+        <members>dmt_cl_BulkRequest_Action</members>
+        <members>dmt_cl_BulkRequest_Close</members>
+        <members>dmt_cl_BulkRequest_ColDetail</members>
+        <members>dmt_cl_BulkRequest_ColLine</members>
+        <members>dmt_cl_BulkRequest_ColLineId</members>
+        <members>dmt_cl_BulkRequest_ColResult</members>
+        <members>dmt_cl_BulkRequest_ColStep</members>
+        <members>dmt_cl_BulkRequest_Error</members>
+        <members>dmt_cl_BulkRequest_Finished</members>
+        <members>dmt_cl_BulkRequest_LeaveQuestion</members>
+        <members>dmt_cl_BulkRequest_LeaveWarning</members>
+        <members>dmt_cl_BulkRequest_Progress</members>
+        <members>dmt_cl_BulkRequest_Running</members>
+        <members>dmt_cl_BulkRequest_SaveAndRequest</members>
+        <members>dmt_cl_BulkRequest_Title</members>
+        <members>dmt_cl_LinesBulkAction_SelectLine</members>
+        <name>CustomLabel</name>
+    </types>
+    <types>
+        <members>DMT_AsyncCalloutPayload</members>
+        <members>DMT_AsyncQueueJob</members>
+        <members>DMT_AsyncBatchJob</members>
+        <members>DMT_PassportPayload</members>
+        <members>DMT_SnapshotPayload</members>
+        <members>DMT_ConsumptionReassignPayload</members>
+        <members>DMT_DynamicMapperPayload</members>
+        <members>DMT_CoreDocumentsUploadPayload</members>
+        <members>DMT_GetHtmlForSendEmailNotifPayload</members>
+        <members>DMT_CloseWonPdfPayload</members>
+        <members>DMT_CalloutTrackableCheckPayload</members>
+        <members>DMT_CalloutTrackableFreezePayload</members>
+        <members>DMT_IntegrationRetryPayload</members>
+        <members>DMT_Passport_Helper</members>
+        <members>DMT_Case_Steps_Controller</members>
+        <members>DMT_BulkRequest_Selector</members>
+        <members>DMT_BulkRequestChunkJob</members>
+        <members>DMT_BulkRequestService</members>
+        <members>DMT_BulkRequestController</members>
+        <members>DMT_Passport_Handler</members>
         <members>DMT_Line_Helper</members>
+        <members>DMT_AsyncBatchJobTest</members>
+        <members>DMT_BulkRequest_Selector_Test</members>
+        <members>DMT_BulkRequestService_Test</members>
+        <members>DMT_BulkRequestController_Test</members>
+        <members>DMT_Passport_Handler_test</members>
         <members>DMT_Line_Helper_test</members>
+        <members>DMT_IntegrationEventProcessor_Test</members>
+        <members>DMT_SnapshotEvaluationVersionsTest</members>
         <name>ApexClass</name>
+    </types>
+    <types>
+        <members>dmt_bulk_request_progress</members>
+        <members>dmt_modify_modal</members>
+        <members>dmtLinesManagementContent</members>
+        <name>LightningComponentBundle</name>
     </types>
     <version>65.0</version>
 </Package>

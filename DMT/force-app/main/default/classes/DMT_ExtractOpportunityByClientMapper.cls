@@ -29,23 +29,45 @@ public without sharing class DMT_ExtractOpportunityByClientMapper implements Cal
         String groupCode = (String) safeInput.get('groupCode');
         String filteredLine = (String) safeInput.get('filteredLine');
         String statusLine = (String) safeInput.get('statusLine');
+        Boolean scopeToMembers = safeInput.get('scopeToMembers') == true;
+        List<String> scopeCustomerCodes = (List<String>) safeInput.get('scopeCustomerCodes');
+        String scopeNodeType = (String) safeInput.get('scopeNodeType');
+        List<String> scopeGoldenCodes = (List<String>) safeInput.get('scopeGoldenCodes');
 
-        Set<Id> accountIds = resolveAccountIds(originId, clientId, groupCode);
+        Set<Id> accountIds = resolveAccountIds(
+            originId, clientId, groupCode, scopeCustomerCodes, scopeToMembers, scopeNodeType
+        );
+        Set<String> customerCodes = resolveCustomerCodes(accountIds);
+        if (scopeToMembers == true && scopeCustomerCodes != null) {
+            for (String customerCode : scopeCustomerCodes) {
+                if (!String.isBlank(customerCode)) {
+                    customerCodes.add(customerCode);
+                }
+            }
+        }
+        Set<Id> associatedLineIds = resolveAssociatedLineIds(customerCodes);
+        associatedLineIds.addAll(resolveGoldenLineIds(scopeGoldenCodes));
+        Set<Id> associatedOpportunityIds = resolveAssociatedOpportunityIds(accountIds, customerCodes);
 
-        List<DMT_Line__c> lines = fetchLines(accountIds, filteredLine, statusLine);
-        List<Opportunity> opportunities = fetchOpportunities(accountIds);
+        List<DMT_Line__c> lines = fetchLines(accountIds, associatedLineIds, filteredLine, statusLine);
+        List<Opportunity> opportunities = fetchOpportunities(accountIds, associatedOpportunityIds);
 
         Set<Id> readableLineIds = resolveReadableIds(lines, true);
         Set<Id> readableOpportunityIds = resolveReadableIds(opportunities, false);
+        Set<Id> parentLineIds = resolveParentLineIds(new Map<Id, DMT_Line__c>(lines).keySet());
+        Set<Id> parentOpportunityIds = resolveParentOpportunityIds(new Map<Id, Opportunity>(opportunities).keySet());
+
+        // Load deal type labels from J338 catalog
+        Map<String, String> dealTypeLabelMap = getDealTypeLabelMap();
 
         List<Object> lineRows = new List<Object>();
         for (DMT_Line__c line : lines) {
-            lineRows.add(toLineMap(line, readableLineIds.contains(line.Id)));
+            lineRows.add(toLineMap(line, readableLineIds.contains(line.Id), parentLineIds.contains(line.Id)));
         }
 
         List<Object> oppRows = new List<Object>();
         for (Opportunity opp : opportunities) {
-            oppRows.add(toOppMap(opp, readableOpportunityIds.contains(opp.Id)));
+            oppRows.add(toOppMap(opp, readableOpportunityIds.contains(opp.Id), parentOpportunityIds.contains(opp.Id), dealTypeLabelMap));
         }
 
         Map<String, Object> result = new Map<String, Object>{
@@ -67,49 +89,202 @@ public without sharing class DMT_ExtractOpportunityByClientMapper implements Cal
             result.put('groupCode', groupCode);
         }
 
+        if (scopeToMembers == true) {
+            Set<String> requestedCodes = new Set<String>();
+            if (scopeCustomerCodes != null) {
+                requestedCodes.addAll(scopeCustomerCodes);
+            }
+            result.put('extractionScope', new Map<String, Object>{
+                'version' => 'DMT_MEMBERS_V1',
+                'nodeType' => scopeNodeType,
+                'customerCodes' => new List<String>(requestedCodes),
+                'accountIds' => new List<Id>(accountIds),
+                'associatedOpportunityCount' => associatedOpportunityIds.size()
+            });
+        }
+
         return result;
     }
 
-    private static Set<Id> resolveAccountIds(Id originId, String clientId, String groupCode) {
+    private static Set<Id> resolveAccountIds(
+        Id originId,
+        String clientId,
+        String groupCode,
+        List<String> scopeCustomerCodes,
+        Boolean scopeToMembers,
+        String scopeNodeType
+    ) {
         Set<Id> accountIds = new Set<Id>();
+        Id parsedClientId = tryParseId(clientId);
+
+        if (scopeToMembers == true) {
+            Set<String> memberCodes = new Set<String>();
+            if (scopeCustomerCodes != null) {
+                for (String customerCode : scopeCustomerCodes) {
+                    if (!String.isBlank(customerCode)) {
+                        memberCodes.add(customerCode);
+                    }
+                }
+            }
+            if (!memberCodes.isEmpty()) {
+                for (Account member : [
+                    SELECT Id FROM Account
+                    WHERE g_customer_id__c IN :memberCodes WITH SYSTEM_MODE
+                ]) {
+                    accountIds.add(member.Id);
+                }
+            }
+
+            // Include only the exact selected Subgroup node, never a parent used as
+            // workspace context when the HPG subgroup has no structural Account.
+            if (scopeNodeType == 'subgroup' && originId != null && !String.isBlank(groupCode)) {
+                for (Account selectedSubgroup : [
+                    SELECT Id FROM Account
+                    WHERE Id = :originId AND DES_Group_Code__c = :groupCode
+                    AND DES_Structure_Type__c = 'Subgroup' WITH SYSTEM_MODE
+                ]) {
+                    accountIds.add(selectedSubgroup.Id);
+                }
+            }
+            return accountIds;
+        }
+
+        if (!String.isBlank(groupCode)) {
+            // A group code identifies the selected node, not every client below it.
+            for (Account root : [
+                SELECT Id FROM Account
+                WHERE DES_Group_Code__c = :groupCode
+                AND DES_Structure_Type__c IN ('Supragroup', 'Group', 'Subgroup', 'Shared Management Group')
+                WITH SYSTEM_MODE
+            ]) {
+                accountIds.add(root.Id);
+            }
+            return resolveHierarchyAccountIds(accountIds);
+        }
 
         if (originId != null && originId.getSObjectType() == Account.SObjectType) {
             accountIds.add(originId);
         }
-
-        Id parsedClientId = tryParseId(clientId);
         if (parsedClientId != null && parsedClientId.getSObjectType() == Account.SObjectType) {
             accountIds.add(parsedClientId);
-        }
-
-        List<String> conditions = new List<String>();
-        if (!String.isBlank(clientId)) {
-            conditions.add('g_customer_id__c = :clientId');
-        }
-        if (!String.isBlank(groupCode)) {
-            conditions.add('DES_Group_Code__c = :groupCode');
-        }
-
-        if (!conditions.isEmpty()) {
-            String query =
-                'SELECT Id FROM Account WHERE ' +
-                String.join(conditions, ' OR ') +
-                '  LIMIT 500';
-            for (Account acc : Database.query(query,AccessLevel.SYSTEM_MODE)) {
-                accountIds.add(acc.Id);
+        } else if (originId == null && !String.isBlank(clientId)) {
+            for (Account clientAccount : [
+                SELECT Id FROM Account WHERE g_customer_id__c = :clientId WITH SYSTEM_MODE
+            ]) {
+                accountIds.add(clientAccount.Id);
             }
         }
-
         return accountIds;
     }
 
-    private static List<DMT_Line__c> fetchLines(Set<Id> accountIds, String filteredLine, String statusLine) {
-        if (accountIds.isEmpty()) {
+    private static Set<Id> resolveHierarchyAccountIds(Set<Id> rootIds) {
+        Set<Id> accountIds = new Set<Id>(rootIds);
+        Set<Id> children = resolveDirectChildAccountIds(rootIds);
+        accountIds.addAll(children);
+        children = resolveDirectChildAccountIds(children);
+        accountIds.addAll(children);
+        children = resolveDirectChildAccountIds(children);
+        accountIds.addAll(children);
+        children = resolveDirectChildAccountIds(children);
+        accountIds.addAll(children);
+        return accountIds;
+    }
+
+    private static Set<Id> resolveDirectChildAccountIds(Set<Id> parentIds) {
+        Set<Id> childIds = new Set<Id>();
+        if (parentIds.isEmpty()) return childIds;
+
+        for (Account child : [
+            SELECT Id FROM Account WHERE DES_Main_Parent__c IN :parentIds WITH SYSTEM_MODE
+        ]) {
+            childIds.add(child.Id);
+        }
+        for (AMH_GBL_Account_Relationship__c relation : [
+            SELECT AMH_Child_Account__c FROM AMH_GBL_Account_Relationship__c
+            WHERE AMH_Parent_Account__c IN :parentIds AND AMH_Child_Account__c != null
+            AND AMH_Vision__c = 'Riesgos' WITH SYSTEM_MODE
+        ]) {
+            childIds.add(relation.AMH_Child_Account__c);
+        }
+        childIds.removeAll(parentIds);
+        return childIds;
+    }
+
+    private static Set<String> resolveCustomerCodes(Set<Id> accountIds) {
+        Set<String> codes = new Set<String>();
+        if (accountIds.isEmpty()) return codes;
+        for (Account accountRecord : [
+            SELECT g_customer_id__c FROM Account
+            WHERE Id IN :accountIds AND g_customer_id__c != null WITH SYSTEM_MODE
+        ]) {
+            codes.add(accountRecord.g_customer_id__c);
+        }
+        return codes;
+    }
+
+    private static Set<Id> resolveAssociatedLineIds(Set<String> customerCodes) {
+        Set<Id> lineIds = new Set<Id>();
+        if (customerCodes.isEmpty()) return lineIds;
+        for (Custom_Association_Client__c participant : [
+            SELECT Custom_Association__r.DMT_Line__c FROM Custom_Association_Client__c
+            WHERE g_customer_id__c IN :customerCodes
+            AND Custom_Association__r.DMT_Line__c != null WITH SYSTEM_MODE
+        ]) {
+            lineIds.add(participant.Custom_Association__r.DMT_Line__c);
+        }
+        return lineIds;
+    }
+
+    /**
+ * Returns the Ids of the Golden Lines whose Golden Code matches any of the
+ * Golden Codes of the clients in the selected scope.
+ */
+    private static Set<Id> resolveGoldenLineIds(List<String> goldenCodes) {
+        Set<Id> lineIds = new Set<Id>();
+        Set<String> codes = new Set<String>();
+        if (goldenCodes != null) {
+            for (String code : goldenCodes) {
+                if (String.isNotBlank(code)) {
+                    codes.add(code);
+                }
+            }
+        }
+        if (codes.isEmpty()) {
+            return lineIds;
+        }
+        for (DMT_Line__c line : [
+            SELECT Id FROM DMT_Line__c
+            WHERE Golden_Code__c IN :codes
+            WITH SYSTEM_MODE
+        ]) {
+            lineIds.add(line.Id);
+        }
+        return lineIds;
+    }
+
+    private static Set<Id> resolveAssociatedOpportunityIds(Set<Id> accountIds, Set<String> customerCodes) {
+        Set<Id> opportunityIds = new Set<Id>();
+        if (accountIds.isEmpty() && customerCodes.isEmpty()) return opportunityIds;
+        for (DMT_Custom_Association_ClientOpportunity__c participant : [
+            SELECT DMT_Custom_Association_Opportunity__r.Opportunity__c
+            FROM DMT_Custom_Association_ClientOpportunity__c
+            WHERE (DMT_Client__c IN :accountIds OR DMT_g_customer_id__c IN :customerCodes)
+            AND DMT_Custom_Association_Opportunity__r.Opportunity__c != null WITH SYSTEM_MODE
+        ]) {
+            opportunityIds.add(participant.DMT_Custom_Association_Opportunity__r.Opportunity__c);
+        }
+        return opportunityIds;
+    }
+
+    private static List<DMT_Line__c> fetchLines(
+        Set<Id> accountIds, Set<Id> associatedLineIds, String filteredLine, String statusLine
+    ) {
+        if (accountIds.isEmpty() && associatedLineIds.isEmpty()) {
             return new List<DMT_Line__c>();
         }
 
         List<String> conditions = new List<String>();
-        conditions.add('Client__c IN :accountIds');
+        conditions.add('(Client__c IN :accountIds OR Id IN :associatedLineIds)');
         conditions.add('Product__c != \'Sanction\'');
         if (!String.isBlank(filteredLine)) {
             conditions.add('Product__c = :filteredLine');
@@ -120,7 +295,7 @@ public without sharing class DMT_ExtractOpportunityByClientMapper implements Cal
 
         String query =
             'SELECT Id, Name, OwnerId, Client__c, Product__c, Status__c, Booking_Geography__c, ' +
-            'Start_Date__c, End_Date__c, DvP_Amount__c, DvP_Currency__c, ' +
+            'Start_Date__c, End_Date__c, DvP_Amount__c, DvP_Currency__c,RecordType.DeveloperName, ' +
             'FD_Amount__c, FD_Currency__c, Client_Type__c, Line_Details__c, Line_Id__c, Closed__c ' +
             'FROM DMT_Line__c WHERE ' + String.join(conditions, ' AND ') +
             '  ORDER BY LastModifiedDate DESC LIMIT 1000';
@@ -128,17 +303,18 @@ public without sharing class DMT_ExtractOpportunityByClientMapper implements Cal
         return Database.query(query, AccessLevel.SYSTEM_MODE);
     }
 
-    private static List<Opportunity> fetchOpportunities(Set<Id> accountIds) {
-        if (accountIds.isEmpty()) {
+    private static List<Opportunity> fetchOpportunities(Set<Id> accountIds, Set<Id> associatedOpportunityIds) {
+        if (accountIds.isEmpty() && associatedOpportunityIds.isEmpty()) {
             return new List<Opportunity>();
         }
 
         return [
             SELECT Id, Name, OwnerId, StageName, AccountId, RecordType.Name, CurrencyIsoCode,
                    DMT_DATE_Initial_Date__c, DMT_DATE_Maturity_Date__c,
-                   Entific__c, DMT_Client_Type__c, DMT_CUR_Notional_Amount__c
+                   Entific__c, DMT_Client_Type__c, DMT_CUR_Notional_Amount__c, DMT_DealType__c
             FROM Opportunity
-            WHERE AccountId IN :accountIds AND RecordType.developerName = 'DMT_Opportunity'
+            WHERE (AccountId IN :accountIds OR Id IN :associatedOpportunityIds)
+            AND RecordType.DeveloperName = 'DMT_Opportunity'
             WITH SYSTEM_MODE
             ORDER BY LastModifiedDate DESC
             LIMIT 500
@@ -184,39 +360,77 @@ public without sharing class DMT_ExtractOpportunityByClientMapper implements Cal
         }
         readableIds.addAll(teamMemberIds);
 
-        List<Id> recordIdList = new List<Id>(recordIds);
-        for (Integer offset = 0; offset < recordIdList.size(); offset += 200) {
-            Set<Id> chunk = new Set<Id>();
-            Integer endIndex = Math.min(offset + 200, recordIdList.size());
-            for (Integer index = offset; index < endIndex; index++) {
-                chunk.add(recordIdList[index]);
-            }
-
-            for (UserRecordAccess access : [
-                SELECT RecordId, HasReadAccess
-                FROM UserRecordAccess
-                WHERE UserId = :currentUserId AND RecordId IN :chunk
-            ]) {
-                if (access.HasReadAccess) {
-                    readableIds.add(access.RecordId);
-                }
-            }
-        }
+        
 
         return readableIds;
     }
 
     @TestVisible
-    private static Map<String, Object> toLineMap(DMT_Line__c line) {
-        return toLineMap(line, false);
+    private static Set<Id> resolveParentLineIds(Set<Id> lineIds) {
+        Set<Id> parentLineIds = new Set<Id>();
+        if (lineIds == null || lineIds.isEmpty()) {
+            return parentLineIds;
+        }
+        if (!Schema.sObjectType.DMT_Line__c.isAccessible()
+            || !Schema.sObjectType.DMT_Line__c.fields.DMT_Parent_Line__c.isAccessible()
+            || !Schema.sObjectType.DMT_Line__c.fields.Status__c.isAccessible()
+            || !Schema.sObjectType.DMT_Line__c.fields.Closed__c.isAccessible()) {
+            throw new AuraHandledException('Unable to verify whether lines have already been renewed.');
+        }
+
+        // Check all children, including those outside the visible scope/sharing, without exposing them.
+        // isParent means a blocking renewal exists; Closed Lost children remain historical only.
+        for (AggregateResult parent : [
+            SELECT DMT_Parent_Line__c parentId
+            FROM DMT_Line__c
+            WHERE DMT_Parent_Line__c IN :lineIds
+            AND (Status__c = null OR Status__c != 'Closed' OR Closed__c = null OR Closed__c != 'Lost')
+            WITH SYSTEM_MODE
+            GROUP BY DMT_Parent_Line__c
+        ]) {
+            parentLineIds.add((Id) parent.get('parentId'));
+        }
+        return parentLineIds;
     }
 
-    private static Map<String, Object> toLineMap(DMT_Line__c line, Boolean hasAccessLine) {
+    @TestVisible
+    private static Set<Id> resolveParentOpportunityIds(Set<Id> opportunityIds) {
+        Set<Id> parentOpportunityIds = new Set<Id>();
+        if (opportunityIds == null || opportunityIds.isEmpty()) {
+            return parentOpportunityIds;
+        }
+        if (!Schema.sObjectType.Opportunity.isAccessible()
+            || !Schema.sObjectType.Opportunity.fields.DMT_Parent_Opportunity__c.isAccessible()
+            || !Schema.sObjectType.Opportunity.fields.StageName.isAccessible()) {
+            throw new AuraHandledException('Unable to verify whether opportunities have already been renewed.');
+        }
+
+        // Only return blocking parent IDs, not child data outside the visible scope/sharing.
+        for (AggregateResult parent : [
+            SELECT DMT_Parent_Opportunity__c parentId
+            FROM Opportunity
+            WHERE DMT_Parent_Opportunity__c IN :opportunityIds
+            AND StageName != 'Closed Lost'
+            WITH SYSTEM_MODE
+            GROUP BY DMT_Parent_Opportunity__c
+        ]) {
+            parentOpportunityIds.add((Id) parent.get('parentId'));
+        }
+        return parentOpportunityIds;
+    }
+
+    @TestVisible
+    private static Map<String, Object> toLineMap(DMT_Line__c line) {
+        return toLineMap(line, false, false);
+    }
+
+    private static Map<String, Object> toLineMap(DMT_Line__c line, Boolean hasAccessLine, Boolean isParent) {
         return new Map<String, Object>{
             'Id' => line.Id,
             'Name' => line.Name,
             'NameURLLine' => '/' + line.Id,
             'hasAccessLine' => hasAccessLine,
+            'isParent' => isParent,
             'Client__c' => line.Client__c,
             'Product__c' => line.Product__c,
             'Status__c' => line.Status__c,
@@ -228,6 +442,7 @@ public without sharing class DMT_ExtractOpportunityByClientMapper implements Cal
             'FD_Amount__c' => line.FD_Amount__c,
             'FD_Currency__c' => line.FD_Currency__c,
             'Client_Type__c' => line.Client_Type__c,
+            'RecordTypeDeveloperName' => line.RecordType.DeveloperName,
             'Line_Details__c' => line.Line_Details__c,
             'Line_Id__c' => line.Line_Id__c,
             'Closed__c' => line.Closed__c,
@@ -304,17 +519,25 @@ public without sharing class DMT_ExtractOpportunityByClientMapper implements Cal
         return 'In progress: it is still open for editing, review, or approval.';
     }
 
-    private static Map<String, Object> toOppMap(Opportunity opp, Boolean hasAccessOpp) {
+    private static Map<String, Object> toOppMap(Opportunity opp, Boolean hasAccessOpp, Boolean isParent, Map<String, String> dealTypeLabelMap) {
+        // Resolve deal type label from catalog
+        String dealTypeLabel = opp.DMT_DealType__c != null && dealTypeLabelMap != null 
+            ? dealTypeLabelMap.get(opp.DMT_DealType__c) 
+            : opp.DMT_DealType__c;
+        
         return new Map<String, Object>{
             'Id' => opp.Id,
             'Name' => opp.Name,
             'NameURL' => '/' + opp.Id,
             'hasAccessOpp' => hasAccessOpp,
+            'isParent' => isParent,
             'StageName' => opp.StageName,
             'DMT_DATE_Initial_Date__c' => opp.DMT_DATE_Initial_Date__c,
             'DMT_DATE_Maturity_Date__c' => opp.DMT_DATE_Maturity_Date__c,
             'Entific__c' => opp.Entific__c,
             'DMT_Client_Type__c' => opp.DMT_Client_Type__c,
+            'DMT_DealType__c' => opp.DMT_DealType__c,
+            'DMT_DealTypeLabel' => dealTypeLabel,
             'RecordType' => new Map<String, Object>{ 'Name' => opp.RecordType?.Name },
             'RecordType.Name' => opp.RecordType?.Name,
             'Opportunity_Details__c' => opp.DMT_CUR_Notional_Amount__c,
@@ -325,6 +548,30 @@ public without sharing class DMT_ExtractOpportunityByClientMapper implements Cal
             'statusTextColor' => oppStatusTextColor(opp),
             'statusTooltip' => oppStatusTooltip(opp)
         };
+    }
+
+    /**
+     * @description Loads deal type labels from J338 catalog.
+     * Returns a map of DMT_Value__c -> DMT_Name_EN__c for display in UI.
+     */
+    private static Map<String, String> getDealTypeLabelMap() {
+        try {
+            List<Map<String, String>> catalogValues = DMT_CatalogHelper.getTaxonomyCatalogValuesByCode('J338');
+            Map<String, String> labelMap = new Map<String, String>();
+            if (catalogValues != null) {
+                for (Map<String, String> item : catalogValues) {
+                    String value = item.get('value');
+                    String label = item.get('name'); // Use 'name' field which contains DMT_Name_EN__c
+                    if (String.isNotBlank(value) && String.isNotBlank(label)) {
+                        labelMap.put(value, label);
+                    }
+                }
+            }
+            return labelMap;
+        } catch (Exception e) {
+            // If catalog loading fails, return empty map (graceful degradation)
+            return new Map<String, String>();
+        }
     }
 
     /**

@@ -22249,6 +22249,151 @@ SER_Product_Cancellation_Date_FORMULA__c &lt; LAST_90_DAYS</value>
         <shortDescription>riskFormLine</shortDescription>
         <value>Breakclause Frequency</value>
     </labels>
+    <!-- CIBGLOBALD-4872 -->
+    <labels>
+        <fullName>dmt_cl_BulkRequest_Action</fullName>
+        <categories>DMT</categories>
+        <language>en_US</language>
+        <protected>false</protected>
+        <shortDescription>Bulk Request action</shortDescription>
+        <value>Request</value>
+    </labels>
+    <!-- CIBGLOBALD-4872 -->
+    <!-- CIBGLOBALD-4872 -->
+    <labels>
+        <fullName>dmt_cl_BulkRequest_Close</fullName>
+        <categories>DMT</categories>
+        <language>en_US</language>
+        <protected>false</protected>
+        <shortDescription>Bulk Request close button</shortDescription>
+        <value>Close</value>
+    </labels>
+    <!-- CIBGLOBALD-4872 -->
+    <labels>
+        <fullName>dmt_cl_BulkRequest_ColDetail</fullName>
+        <categories>DMT</categories>
+        <language>en_US</language>
+        <protected>false</protected>
+        <shortDescription>Bulk Request column Detail</shortDescription>
+        <value>Detail</value>
+    </labels>
+    <!-- CIBGLOBALD-4872 -->
+    <labels>
+        <fullName>dmt_cl_BulkRequest_ColLine</fullName>
+        <categories>DMT</categories>
+        <language>en_US</language>
+        <protected>false</protected>
+        <shortDescription>Bulk Request column Line</shortDescription>
+        <value>Line</value>
+    </labels>
+    <!-- CIBGLOBALD-4872 -->
+    <labels>
+        <fullName>dmt_cl_BulkRequest_ColLineId</fullName>
+        <categories>DMT</categories>
+        <language>en_US</language>
+        <protected>false</protected>
+        <shortDescription>Bulk Request column Line Id</shortDescription>
+        <value>Line Id</value>
+    </labels>
+    <!-- CIBGLOBALD-4872 -->
+    <labels>
+        <fullName>dmt_cl_BulkRequest_ColResult</fullName>
+        <categories>DMT</categories>
+        <language>en_US</language>
+        <protected>false</protected>
+        <shortDescription>Bulk Request column Result</shortDescription>
+        <value>Result</value>
+    </labels>
+    <!-- CIBGLOBALD-4872 -->
+    <labels>
+        <fullName>dmt_cl_BulkRequest_ColStep</fullName>
+        <categories>DMT</categories>
+        <language>en_US</language>
+        <protected>false</protected>
+        <shortDescription>Bulk Request column Step</shortDescription>
+        <value>Step</value>
+    </labels>
+    <!-- CIBGLOBALD-4872 -->
+    <labels>
+        <fullName>dmt_cl_BulkRequest_Error</fullName>
+        <categories>DMT</categories>
+        <language>en_US</language>
+        <protected>false</protected>
+        <shortDescription>Bulk Request progress not readable</shortDescription>
+        <value>The progress could not be read. You will receive an email with the result.</value>
+    </labels>
+    <!-- CIBGLOBALD-4872 -->
+    <labels>
+        <fullName>dmt_cl_BulkRequest_Finished</fullName>
+        <categories>DMT</categories>
+        <language>en_US</language>
+        <protected>false</protected>
+        <shortDescription>Bulk Request finished</shortDescription>
+        <value>Finished: {0} requested, {1} failed.</value>
+    </labels>
+    <!-- CIBGLOBALD-4872 -->
+    <labels>
+        <fullName>dmt_cl_BulkRequest_LeaveQuestion</fullName>
+        <categories>DMT</categories>
+        <language>en_US</language>
+        <protected>false</protected>
+        <shortDescription>Bulk Request close confirmation question</shortDescription>
+        <value>Do you want to close this window?</value>
+    </labels>
+    <!-- CIBGLOBALD-4872 -->
+    <labels>
+        <fullName>dmt_cl_BulkRequest_LeaveWarning</fullName>
+        <categories>DMT</categories>
+        <language>en_US</language>
+        <protected>false</protected>
+        <shortDescription>Bulk Request close warning</shortDescription>
+        <value>The requests continue in the background. After closing, the progress cannot be followed on this screen; you will receive the report by email when they finish.</value>
+    </labels>
+    <!-- CIBGLOBALD-4872 -->
+    <labels>
+        <fullName>dmt_cl_BulkRequest_Progress</fullName>
+        <categories>DMT</categories>
+        <language>en_US</language>
+        <protected>false</protected>
+        <shortDescription>Bulk Request progress</shortDescription>
+        <value>{0} of {1} lines processed</value>
+    </labels>
+    <!-- CIBGLOBALD-4872 -->
+    <labels>
+        <fullName>dmt_cl_BulkRequest_Running</fullName>
+        <categories>DMT</categories>
+        <language>en_US</language>
+        <protected>false</protected>
+        <shortDescription>Bulk Request running</shortDescription>
+        <value>The selected lines are being sent to Approval. You can close this window: you will receive an email with the result.</value>
+    </labels>
+    <!-- CIBGLOBALD-4872 -->
+    <labels>
+        <fullName>dmt_cl_BulkRequest_SaveAndRequest</fullName>
+        <categories>DMT</categories>
+        <language>en_US</language>
+        <protected>false</protected>
+        <shortDescription>Save and Request button</shortDescription>
+        <value>Save and Request</value>
+    </labels>
+    <!-- CIBGLOBALD-4872 -->
+    <labels>
+        <fullName>dmt_cl_BulkRequest_Title</fullName>
+        <categories>DMT</categories>
+        <language>en_US</language>
+        <protected>false</protected>
+        <shortDescription>Bulk Request modal title</shortDescription>
+        <value>Request lines</value>
+    </labels>
+    <!-- CIBGLOBALD-4872 -->
+    <labels>
+        <fullName>dmt_cl_LinesBulkAction_SelectLine</fullName>
+        <categories>DMT</categories>
+        <language>en_US</language>
+        <protected>false</protected>
+        <shortDescription>dmt_cl_LinesBulkAction_SelectLine</shortDescription>
+        <value>Select at least one line.</value>
+    </labels>
     <labels>
         <fullName>dmt_cl_BulletIndicator_Text</fullName>
         <categories>DMT</categories>
