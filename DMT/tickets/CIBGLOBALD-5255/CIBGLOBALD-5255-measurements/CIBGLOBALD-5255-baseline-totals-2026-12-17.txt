@@ -1,0 +1,18 @@
+S01_insert_treasury | insert Treasury soql=7 dml=3 rows=3 cpu=187 queueable=0
+S02_insert_other | insert Other Products soql=7 dml=3 rows=3 cpu=135 queueable=0
+S03_treasury_draft_comment | Treasury Draft comment soql=11 dml=2 rows=2 cpu=185 queueable=0
+S04_treasury_draft_to_proposal | Treasury Draft->Proposal soql=19 dml=2 rows=2 cpu=226 queueable=0
+S05_treasury_proposal_to_approval | Treasury Proposal->Approval soql=16 dml=3 rows=37 cpu=298 queueable=0
+S06_treasury_approval_to_rtc | Treasury Approval->RTC soql=17 dml=1 rows=1 cpu=252 queueable=0
+S07_treasury_proposal_to_draft | Treasury Proposal->Draft soql=17 dml=3 rows=37 cpu=290 queueable=0
+S08_treasury_currency_change | Treasury Draft currency soql=20 dml=3 rows=8 cpu=234 queueable=0
+S09_sanction_approval_comment | Sanction Approval comment soql=14 dml=5 rows=9 cpu=234 queueable=0
+S10_sanction_rtc_to_closedwon | Sanction RTC->Closed Won soql=24 dml=5 rows=35 cpu=352 queueable=0
+S11_sanction_lock | Sanction Approval lock soql=13 dml=3 rows=7 cpu=199 queueable=0
+S12_treasury_approval_lock | Treasury Approval lock soql=11 dml=1 rows=1 cpu=125 queueable=0
+S13_riskterms_one_dml | Sanction 2 terms one DML soql=10 dml=3 rows=8 cpu=165 queueable=0
+S14_riskterms_dml_each | Sanction 2 terms DML each soql=18 dml=6 rows=14 cpu=251 queueable=0
+S15_treasury_rtc_to_closedwon | Treasury RTC->Closed Won (same tx after RTC) soql=42 dml=14 rows=194 cpu=918 queueable=1
+S16_other_lastlevel_change | Other Products last level change soql=19 dml=4 rows=4 cpu=212 queueable=0
+S17_insert_renewal | insert renewal Treasury soql=17 dml=6 rows=6 cpu=242 queueable=0
+S18_insert_20_treasury | insert 20 Treasury one DML soql=7 dml=3 rows=60 cpu=429 queueable=0

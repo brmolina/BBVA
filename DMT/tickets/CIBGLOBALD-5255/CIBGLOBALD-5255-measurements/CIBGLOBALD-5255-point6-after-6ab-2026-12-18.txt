@@ -1,0 +1,9 @@
+CIBGLOBALD-5255 point 6 - after 6a+6b (deploy 0AfgN000003qDx7SAE) and v5 GTB fix (deploy 0AfgN000003qETNSA2), DEV, 2026-12-18, same scripts as the baseline, rolled back, 2 runs stable.
+S1 q=58 len=10142 hash=bce4516360521c7e   (baseline 55)
+S2 q=57 len=413   hash=63caad88714856bd   (baseline 53; 58 before the v5 GTB fix)
+S3 q=57 len=416   hash=ebf62d5960e84bf4   (baseline 53)
+S4 q=68 len=7737  hash=360b9b0f7caa989a   (baseline 64)
+S5 q=68 len=406   hash=f626cfeb80bc2e1c   (baseline 64)
+S6 q=26 len=1345  hash=a3d7e79bed7d6b17   (baseline 22)
+Every HTML hash identical to the baseline. +4 in every scenario is environment drift since the baseline (S6 runs only DMT_RendererFactory.getDataRequirements from our change: measured 0 queries for Products, NBC Client, GTB Global Client, GTB Local NBC Client).
+Net of the drift: S1 -1 (renderer group query removed, Task query moved to DMT_ViewController.loadDataForComponents), S2-S6 0.

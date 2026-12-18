@@ -156,6 +156,7 @@ public without sharing class DMT_RendererFactory {
         'Opportunity Info' => DMT_InfoRenderer.class,
         'Underwriting' => DMT_UnderwritingRenderer.class,
         'Client' => DMT_ClientRenderer.class,
+        'clients Table' => DMT_OpportunityClientsTableRenderer.class,
         'Approval Modifications' => DMT_ApprovalModificationsRenderer.class,
         'Approval Process Data' => DMT_ApprovalProcessDataRenderer.class,
         'Commercial Process Data' => DMT_CommercialProcessDataRenderer.class,
@@ -194,16 +195,12 @@ public without sharing class DMT_RendererFactory {
         'Profitability Summaries' => DMT_ProfitabilitySummariesRenderer.class,
         'Profitability Visual' => DMT_ProfitabilityVisualRenderer.class,
         'Status' => DMT_StatusOnlyRenderer.class,
-        // New Components NBC
+        // NBC IB&F Components 
         'NBC Opportunity Info' => DMT_NBC_OpportunityInfoRenderer.class,
         'NBC Client' => DMT_NBC_ClientRenderer.class,
-        'GTB Local NBC Client' => DMT_NBC_ClientRenderer.class,
         'NBC Main Characteristics of the Deal' => DMT_NBC_MainChOfTheDealRenderer.class,
-        'GTB Local NBC Main Characteristics of the Deal' => DMT_NBC_MainChOfTheDealRenderer.class,
         'NBC Basic Requeriment' => DMT_NBC_BasicRequirementRenderer.class,
-        'GTB Local NBC Basic Requeriment' => DMT_NBC_BasicRequirementRenderer.class,
         'NBC Deal' => DMT_NBC_DealRenderer.class,
-        'GTB Local NBC Deal' => DMT_NBC_DealRenderer.class,
         'NBC Transaction Overview' => DMT_NBC_TransactionOverviewRenderer.class,
         'NBC Economics' => DMT_NBC_EconomicsRenderer.class,
         'NBC Basic Financials' => DMT_NBC_BasicFinancialsRenderer.class,
@@ -211,17 +208,37 @@ public without sharing class DMT_RendererFactory {
         'NBC Client Information' => DMT_NBC_ClientTierRenderer.class,
         'NBC Risk' => DMT_NBC_RiskRenderer.class,
         'NBC Other Aspects' => DMT_NBC_OtherAspectsRenderer.class,
-        'GTB Local NBC Other Aspects' => DMT_NBC_OtherAspectsRenderer.class,
         'NBC Requirements' => DMT_NBC_RequirementsRenderer.class,
         'NBC Assessment' => DMT_NBC_AssessmentRenderer.class,
         'NBC Sustainability Indicators' => DMT_NBC_SustainabilityIndicatorsRenderer.class,
         'NBC Sustainability Labels' => DMT_NBC_SustainabilityLabelsRenderer.class,
-        'GTB Local NBC Sustainability Labels' => DMT_NBC_SustainabilityLabelsRenderer.class,
         'NBC Sppi Test' => DMT_NBC_SppiTestRenderer.class,
         'NBC Approval Process' => DMT_NBC_ApprovalProcessRenderer.class,
         'NBC Validation Process' => DMT_NBC_ValidationProcessRenderer.class,
         'NBC XSell Geographies' => DMT_NBC_XSellGeographiesRenderer.class,
-        'Has Prospect' => DMT_HasProspectRenderer.class
+        'Has Prospect' => DMT_HasProspectRenderer.class,
+        // GBT Local components
+        'GTB Local NBC Client' => DMT_GTB_Local_ClientRenderer.class,
+        'GTB Local NBC Main Characteristics of the Deal' => DMT_GTB_Local_MainChOfTheDealRenderer.class,
+        'GTB Local NBC Basic Requeriment' => DMT_GTB_Local_BasicRequirementRenderer.class,
+        'GTB Local NBC Deal' => DMT_GTB_Local_DealRenderer.class,
+        'GTB Local NBC Other Aspects' => DMT_GTB_Local_OtherAspectsRenderer.class,
+        'GTB Local NBC Sustainability Labels' => DMT_GTB_Local_SustainbilityLbelsRenderer.class,
+        // GBT Global components
+        'GTB Global Client' => DMT_GTB_Global_ClientRenderer.class,
+        'GTB Global Main Characteristics of the Deal' => DMT_GTB_Global_MainChOfTheDealRenderer.class,
+        'GTB Global Basic Requeriment' => DMT_GTB_Global_BasicRequirementRenderer.class,
+        'GTB Global Risk' => DMT_GTB_Global_RiskRenderer.class,
+        'GTB Global Business Plan Data' => DMT_NBC_BusinessPlanDataRenderer.class,
+        'GTB Global Deal' => DMT_GTB_Global_DealRenderer.class,
+        'GTB Global Economics' => DMT_GTB_Global_EconomicsRenderer.class,
+        'GTB Global Assessment' => DMT_GTB_Global_AssessmentRenderer.class,
+        'GTB Global Sustainability Indicators' => DMT_GTB_Global_SustainabilityIndRenderer.class,
+        'GTB Global Sustainability Labels' => DMT_GTB_Global_SustainLabelsRenderer.class,
+        'GTB Global Client Information' => DMT_GTB_Global_ClientTierRenderer.class,
+        'GTB Global XSell Geographies' => DMT_NBC_XSellGeographiesRenderer.class,
+        'GTB Global Approval Process' => DMT_NBC_ApprovalProcessRenderer.class,
+        'GTB Global Validation Process' => DMT_NBC_ValidationProcessRenderer.class
         // Add other components here
     };
 
@@ -233,6 +250,34 @@ public without sharing class DMT_RendererFactory {
 
     public static Boolean hasRenderer(String componentType) {
         return rendererMap.containsKey(componentType);
+    }
+
+    // CIBGLOBALD-5255 - Data the active renderers of these components need beyond loadRelatedData (DMT_DataRequirementRenderer),
+    // loaded once by DMT_ViewController.loadDataForComponents before rendering. A name with no renderer (Page Break, Text,
+    // a component whose renderer is not built yet) needs none, like generateHtmlForComponent's own hasRenderer check.
+    public static Set<String> getDataRequirements(Set<String> componentTypes, DMT_ViewController.LineDataWrapper data) {
+        Set<String> requirements = new Set<String>();
+        for (String componentType : componentTypes) {
+            Type rendererType = rendererMap.get(componentType);
+            if (rendererType == null) {
+                continue;
+            }
+            DMT_ViewRenderer renderer = (DMT_ViewRenderer) rendererType.newInstance();
+            if (renderer instanceof DMT_DataRequirementRenderer) {
+                // CIBGLOBALD-5255 - a renderer that fails while declaring its data adds nothing and the other components still
+                // load: its own renderHtml then shows the error in its section only, as before the data was loaded up front.
+                // Logged here; DMT_ViewController.loadComponentsForView flushes the log at the end of the view.
+                try {
+                    Set<String> declared = ((DMT_DataRequirementRenderer) renderer).getDataRequirements(data);
+                    if (declared != null) {
+                        requirements.addAll(declared);
+                    }
+                } catch (Exception e) {
+                    DMT_AsyncOrchestrator.enqueue(new DMT_LogExceptionPayload(componentType + ': ' + e.getMessage(), e.getStackTraceString(), e.getLineNumber(), e.getTypeName(), 'DMT_RendererFactory', 'getDataRequirements', 'DMT', ''));
+                }
+            }
+        }
+        return requirements;
     }
 
     // CIBGLOBALD-4117: Takes the full Line/Opportunity record (not just its RecordTypeId) so a

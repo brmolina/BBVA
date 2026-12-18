@@ -1,0 +1,10 @@
+Actualización de los puntos ya hablados, después de revisarlos contra el código:
+
+5. Snapshot de aprobación desde el wrapper de DMT_ViewController: así no se puede. La vista lee valores traducidos (TOLABEL), un solo Opportunity client (LIMIT 1) y muchos más campos de los que guarda el snapshot; el snapshot guarda valores API de todos los registros que compara, y si pasa del tamaño máximo el restart lo da por cambiado y reabriría las tareas abiertas. Propongo otra vía: al crear las tareas de un Case ya va una transacción por tarea (DMT_TaskStatusSnapshotPayload por el batch async, de una en una). Hago lo mismo en el Close Task: el snapshot de la tarea nueva pasa a su propia transacción, el de la tarea que se cierra se queda síncrono. Saca un snapshot completo del Close Task (unas 9-13 SOQL y 2 DML) sin cambiar el contenido del snapshot.
+Go / No go:
+
+6. Queries de los renderers NBC: la del approver pasa a 0 (campo de relación en la query que ya hace DMT_ViewController). La de la última tarea completada del sector head no sale de ningún dato ya cargado, así que queda 1 SOQL, pero en DMT_ViewController y solo si la vista tiene ese componente: 2 -> 1, no 2 -> 0. También saco del renderer MX la query de custom metadata (no cuenta en el límite de SOQL, es por la regla de que el renderer no consulta datos).
+
+15. Nuevo, ya en DEV: el Too many SOQL queries: 101 del Close Task. Las secciones hijas del snapshot se leen como subqueries de una sola query en vez de una query por sección. Close Task de la Opportunity GTB06: 57 -> 53 SOQL.
+
+Orden: primero el 6, luego el 5.

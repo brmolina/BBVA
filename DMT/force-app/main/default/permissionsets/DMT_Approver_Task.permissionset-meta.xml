@@ -492,6 +492,8 @@
         <apexClass>DMT_WithoutSharingDAO</apexClass>
         <enabled>true</enabled>
     </classAccesses>
+    <!-- CIBGLOBALD-5255 -->
+    <classAccesses><apexClass>DMT_DataRequirementRenderer</apexClass><enabled>true</enabled></classAccesses>
     <customMetadataTypeAccesses>
         <enabled>true</enabled>
         <name>DMT_Creation_Line_Parameters__mdt</name>

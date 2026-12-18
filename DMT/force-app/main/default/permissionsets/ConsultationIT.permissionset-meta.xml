@@ -11441,6 +11441,8 @@
         <apexClass>ttke__TimelineTrackerUtils_Test</apexClass>
         <enabled>true</enabled>
     </classAccesses>
+    <!-- CIBGLOBALD-5255 -->
+    <classAccesses><apexClass>DMT_DataRequirementRenderer</apexClass><enabled>true</enabled></classAccesses>
     <customMetadataTypeAccesses>
         <enabled>true</enabled>
         <name>Cuco_Friendly_Names__mdt</name>

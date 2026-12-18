@@ -2,7 +2,7 @@
 // CIBGLOBALD-4117: self-contained tracking, same as every other renderer - DMT_ProductsRenderer
 // resolves to this class only when the Line is Treasury + Booking_Geography__c = 'MX', so these
 // methods report exactly what this variant itself reads, nothing unioned in from a sibling.
-public without sharing class DMT_TreasuryProductsRenderer_MX implements DMT_ViewRenderer, DMT_FieldTrackableRenderer, DMT_MultiObjectFieldTrackableRenderer {
+public without sharing class DMT_TreasuryProductsRenderer_MX implements DMT_ViewRenderer, DMT_FieldTrackableRenderer, DMT_MultiObjectFieldTrackableRenderer, DMT_DataRequirementRenderer { // CIBGLOBALD-5255
 
     // CIBGLOBALD-4117 - getTrackedFields() = buildRenderFields()'s own field names (what gets
     // rendered), plus, immediately below the loop, any fields that might not be rendered. If this
@@ -83,6 +83,16 @@ public without sharing class DMT_TreasuryProductsRenderer_MX implements DMT_View
         }
     }
 
+    /**
+     * CIBGLOBALD-5255 - Needs the active MX operational restrictions (DMT_ViewController.loadDataForComponents loads them;
+     * this renderer never queries), only when it renders the restriction tables: a Line with products.
+     */
+    public Set<String> getDataRequirements(DMT_ViewController.LineDataWrapper data) {
+        return data != null && data.line != null && data.lineProductList != null && !data.lineProductList.isEmpty()
+            ? new Set<String>{ DMT_ViewController.DATA_OPERATIONAL_RESTRICTIONS_MX }
+            : new Set<String>();
+    }
+
     public String renderHtml(DMT_ViewController.LineDataWrapper data) {
         if (data == null || data.line == null || data.lineProductList == null) {
             return '';
@@ -102,16 +112,11 @@ public without sharing class DMT_TreasuryProductsRenderer_MX implements DMT_View
         html += renderRiskTable('COUNTERPARTY RISK (DERIVATIVES RISK LINE)', data.riskLineList, 'Derivatives', data.line.CurrencyIsoCode);
 
         if (!data.lineProductList.isEmpty()) {
-            List<DMT_OperationalRestrictionsTRSR__mdt> configurations = [
-                SELECT DMT_Operational_Restrictions_Name__c, Product_Group__c,
-                       DMT_Derivatives_layout2__c, DMT_Depos_layout2__c, DMT_Repos_layout2__c,
-                       DERIVATIVES_Disabled__c, FD_Disabled__c, DVP_Disabled__c,
-                       MaturityTerm_Disabled__c, OrderRestriction__c
-                FROM DMT_OperationalRestrictionsTRSR__mdt
-                WHERE Entific__c = 'MX' AND isActive__c = true
-                ORDER BY OrderRestriction__c ASC
-            ];
-            html += renderRestrictionTables(data.lineProductList, configurations, fdAmount, dvpAmount);
+            // CIBGLOBALD-5255 - restrictions query moved to DMT_View_Selector.getOperationalRestrictionsOrdered, loaded by DMT_ViewController.loadDataForComponents (renderers never query)
+            if (!data.loadedDataRequirements.contains(DMT_ViewController.DATA_OPERATIONAL_RESTRICTIONS_MX)) {
+                throw new DMT_CustomException(DMT_ViewController.DATA_OPERATIONAL_RESTRICTIONS_MX + ' not loaded by DMT_ViewController.loadDataForComponents');
+            }
+            html += renderRestrictionTables(data.lineProductList, data.operationalRestrictionsMX, fdAmount, dvpAmount); // CIBGLOBALD-5255
         }
 
         html += renderRiskTable('DEPOS RISK LINE (ONLY FOR FINANCIAL INSTITUTIONS)', data.riskLineList, 'Depos', data.line.CurrencyIsoCode);

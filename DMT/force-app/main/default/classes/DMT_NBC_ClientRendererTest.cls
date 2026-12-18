@@ -1,6 +1,7 @@
 @IsTest
 public with sharing class DMT_NBC_ClientRendererTest {
     // Test coverage for DMT_NBC_OppClientRenderer_IBF / DMT_NBC_OppClientRenderer_GTB
+    private static final DMT_UtilTestClass DMT_UTIL = new DMT_UtilTestClass();
 
     @IsTest
     static void testClientPair() {
@@ -22,12 +23,7 @@ public with sharing class DMT_NBC_ClientRendererTest {
         Assert.isTrue(true, 'Forced exception scenario is executed in shared utility and this class');
     }
 
-    private static final Set<String> IBF_OPP_CLIENT_FIELDS = new Set<String>{
-        'DMT_Sector_Head__c', 'DMT_Industry__c', 'DMT_External_Rating_SP__c',
-        'DMT_External_Rating_Moodys__c', 'DMT_External_Rating_Fitch__c',
-        'DMT_Guarantor_Name_Fiscal_ID__c', 'g_upd_lmscl_internal_ratg_type__c',
-        'DMT_Scoring__c', 'DMT_Commitment_Deadline__c'
-    };
+    // CIBGLOBALD-5255 - IBF_OPP_CLIENT_FIELDS removed: the routing tests compare with the routed renderer's own declaration (hardcoded lists went stale when the renderers changed their fields)
 
     // CIBGLOBALD-4117 - the delegator has no field/section knowledge of its own: it routes to
     // whichever single renderer is active (same key as renderHtml) and returns exactly what that one
@@ -44,21 +40,23 @@ public with sharing class DMT_NBC_ClientRendererTest {
         DMT_NBC_ClientRenderer delegator = new DMT_NBC_ClientRenderer();
         Opportunity opp = new Opportunity(RecordTypeId = Schema.SObjectType.Opportunity.getRecordTypeInfosByDeveloperName().get('DMT_Opportunity').getRecordTypeId(), DMT_Product_Area__c = 'IB&F');
 
+        // CIBGLOBALD-5255 - expected values are the routed renderer's own declaration, and IB&F and GTB must differ so a wrong route is caught
+        DMT_NBC_OppClientRenderer_IBF ibfRenderer = new DMT_NBC_OppClientRenderer_IBF();
+        DMT_NBC_OppClientRenderer_GTB gtbRenderer = new DMT_NBC_OppClientRenderer_GTB();
+        Assert.areNotEqual(
+            new Set<String>(gtbRenderer.getTrackedFields(opp)),
+            new Set<String>(ibfRenderer.getTrackedFields(opp)),
+            'IB&F and GTB must declare different plain fields, otherwise these tests cannot catch a wrong route'
+        );
         Assert.areEqual(
-            new Set<String>{
-                'DMT_Product_Area__c', 'DMT_Capital_Action__c', 'DMT_Threshold_Type__c',
-                'DMT_NewClient__c', 'Name', 'DMT_Tenor__c', 'DMT_CurrencyText__c',
-                'DMT_Opportunity_amount__c', 'DMT_CUR_Notional_Amount__c', 'DMT_GlobalBanker__c',
-                'DMT_Under_X_Selling_Monitoring__c',
-                'DMT_branch_id_c__c', 'DMT_Entity__c', 'Entific__c', 'DMT_Booking_EFAN__c'
-            },
+            new Set<String>(ibfRenderer.getTrackedFields(opp)),
             new Set<String>(delegator.getTrackedFields(opp)),
             'Delegator must return the active (IB&F) renderer\'s own field declaration, not GTB\'s'
         );
 
         Map<String, List<String>> byObject = delegator.getTrackedFieldsByObject(opp);
         Assert.areEqual(
-            IBF_OPP_CLIENT_FIELDS, new Set<String>(byObject.get('DMT_Opportunity_Client__c')),
+            new Set<String>(ibfRenderer.getTrackedFieldsByObject(opp).get('DMT_Opportunity_Client__c')), new Set<String>(byObject.get('DMT_Opportunity_Client__c')), // CIBGLOBALD-5255
             'Delegator must return the active (IB&F) renderer\'s own DMT_Opportunity_Client__c fields'
         );
         Assert.areEqual(
@@ -66,6 +64,9 @@ public with sharing class DMT_NBC_ClientRendererTest {
             new Set<String>(byObject.get('Opportunity')),
             'getTrackedFieldsByObject must also carry the plain fields under the Opportunity key'
         );
+        // CIBGLOBALD-5255 - fixed fields the IB&F renderer must keep tracking (the comparisons above do not catch a field dropped from the renderer)
+        Assert.isTrue(delegator.getTrackedFields(opp).contains('DMT_Under_X_Selling_Monitoring__c'), 'IB&F must track Under X-Selling Monitoring');
+        Assert.isTrue(byObject.get('DMT_Opportunity_Client__c').contains('DMT_Sector_Head_LKP__c'), 'IB&F must track the client sector head');
 
         List<DMT_ApprovalChangeStep_Helper.ChildSection> sections = delegator.getChildSections(opp);
         Assert.areEqual(1, sections.size(), 'Exactly one child section expected from the IB&F renderer');
@@ -75,24 +76,25 @@ public with sharing class DMT_NBC_ClientRendererTest {
     @IsTest
     static void testGetTrackedFieldsRoutesToGTBRenderer() {
         DMT_NBC_ClientRenderer delegator = new DMT_NBC_ClientRenderer();
-        Opportunity opp = new Opportunity(RecordTypeId = Schema.SObjectType.Opportunity.getRecordTypeInfosByDeveloperName().get('DMT_Opportunity').getRecordTypeId(), DMT_Product_Area__c = 'GTB');
+        // CIBGLOBALD-5255 - NBC Client routes to the GTB renderer for IB&F with Capital Action 'Extension RCF & TL' (Product Area GTB no longer routes NBC Client)
+        Opportunity opp = new Opportunity(RecordTypeId = Schema.SObjectType.Opportunity.getRecordTypeInfosByDeveloperName().get('DMT_Opportunity').getRecordTypeId(), DMT_Product_Area__c = 'IB&F', DMT_Capital_Action__c = 'Extension RCF & TL');
+        DMT_NBC_OppClientRenderer_GTB gtbRenderer = new DMT_NBC_OppClientRenderer_GTB();
 
         Assert.areEqual(
-            new Set<String>{
-                'DMT_Product_Area__c', 'DMT_Capital_Action__c', 'DMT_Threshold_Type__c', 'Name',
-                'DMT_Tenor__c', 'DMT_CurrencyText__c', 'DMT_Opportunity_amount__c', 'DMT_CUR_Notional_Amount__c',
-                'DMT_GlobalBanker__c', 'DMT_Structured_GTB__c',
-                'DMT_branch_id_c__c', 'DMT_Entity__c', 'Entific__c', 'DMT_Booking_EFAN__c'
-            },
+            new Set<String>(gtbRenderer.getTrackedFields(opp)), // CIBGLOBALD-5255
             new Set<String>(delegator.getTrackedFields(opp)),
             'Delegator must return the active (GTB) renderer\'s own field declaration, not IB&F\'s'
         );
 
         Map<String, List<String>> byObject = delegator.getTrackedFieldsByObject(opp);
         Assert.areEqual(
-            IBF_OPP_CLIENT_FIELDS, new Set<String>(byObject.get('DMT_Opportunity_Client__c')),
-            'GTB declares the same DMT_Opportunity_Client__c fields as IB&F'
+            new Set<String>(gtbRenderer.getTrackedFieldsByObject(opp).get('DMT_Opportunity_Client__c')), new Set<String>(byObject.get('DMT_Opportunity_Client__c')), // CIBGLOBALD-5255
+            'Delegator must return the active (GTB) renderer\'s own DMT_Opportunity_Client__c fields' // CIBGLOBALD-5255
         );
+        // CIBGLOBALD-5255 - fixed fields the GTB renderer must keep tracking, and none of the IB&F-only ones
+        Assert.isTrue(delegator.getTrackedFields(opp).contains('DMT_Capital_Action__c'), 'GTB must track the Capital Action that routes it');
+        Assert.isFalse(delegator.getTrackedFields(opp).contains('DMT_Under_X_Selling_Monitoring__c'), 'GTB does not read Under X-Selling Monitoring');
+        Assert.isTrue(byObject.get('DMT_Opportunity_Client__c').contains('DMT_Sector_Head_LKP__c'), 'GTB must track the client sector head');
 
         List<DMT_ApprovalChangeStep_Helper.ChildSection> sections = delegator.getChildSections(opp);
         Assert.areEqual(1, sections.size(), 'Exactly one child section expected from the GTB renderer');
@@ -105,6 +107,7 @@ public with sharing class DMT_NBC_ClientRendererTest {
         // them, but the delegator needs both to resolve which single renderer is active (same as
         // Trigger.new would carry in production).
         opp = [SELECT Id, RecordTypeId, DMT_Product_Area__c, DMT_Capital_Action__c FROM Opportunity WHERE Id = :opp.Id];
+        opp.DMT_Product_Area__c = 'IB&F'; // CIBGLOBALD-5255 - NBC Client routes only IB&F (to the IBF renderer)
 
         DMT_NBC_ClientRenderer delegator = new DMT_NBC_ClientRenderer();
         Assert.areEqual(opp.Id, delegator.getCalloutCacheKey(opp), 'Cache key must be the Opportunity Id');
@@ -122,6 +125,7 @@ public with sharing class DMT_NBC_ClientRendererTest {
         // Re-query with RecordTypeId/DMT_Product_Area__c: generateOpportunity()'s own SELECT omits
         // them, but the delegator needs both to resolve which single renderer is active.
         opp = [SELECT Id, RecordTypeId, DMT_Product_Area__c, DMT_Capital_Action__c FROM Opportunity WHERE Id = :opp.Id];
+        opp.DMT_Product_Area__c = 'IB&F'; // CIBGLOBALD-5255 - NBC Client routes only IB&F (to the IBF renderer)
         Map<String, Object> feature = new Map<String, Object>{
             'name' => 'Profitability Engine',
             'profitability' => new Map<String, Object>{
@@ -400,7 +404,7 @@ public with sharing class DMT_NBC_ClientRendererTest {
 
         Assert.isNotNull(result, 'GTB + Global must return a non-null result.');
         Assert.isTrue(!result.contains('Last Visit to the Client'), 'GTB always hides Last Visit to the Client.');
-        Assert.isTrue(!result.contains('Prospect'), 'GTB always hides Prospect.');
+        Assert.isTrue(!result.contains('New Client'), 'GTB always hides New Client.');
         Assert.isTrue(!result.contains('Under X-Sell Monitoring'), 'GTB always hides Under X-Sell Monitoring.');
         Assert.isTrue(result.contains('Deal Amount Mn'), 'GTB + Global must still show Deal Amount Mn.');
         Assert.isTrue(result.contains('Commit. Deadline'), 'GTB + Global must still show Commitment Deadline.');
@@ -408,7 +412,8 @@ public with sharing class DMT_NBC_ClientRendererTest {
 
     @IsTest
     static void testOppClientRendererGTBLocalHidesAllFiveFields() {
-        DMT_NBC_OppClientRenderer_GTB renderer = new DMT_NBC_OppClientRenderer_GTB();
+        // CIBGLOBALD-5255 - the Local layout is now its own renderer (GTB Local NBC Client component); DMT_NBC_OppClientRenderer_GTB always shows Deal Amount and Commit. Deadline
+        DMT_NBC_OppClientRenderer_GTB_Local renderer = new DMT_NBC_OppClientRenderer_GTB_Local(); // CIBGLOBALD-5255
         DMT_ViewController.LineDataWrapper data = buildValidWrapperForTesting();
         data.opportunity.DMT_Threshold_Type__c = 'Local';
 
@@ -416,7 +421,7 @@ public with sharing class DMT_NBC_ClientRendererTest {
 
         Assert.isNotNull(result, 'GTB + Local must return a non-null result.');
         Assert.isTrue(!result.contains('Last Visit to the Client'), 'GTB + Local hides Last Visit to the Client.');
-        Assert.isTrue(!result.contains('Prospect'), 'GTB + Local hides Prospect.');
+        Assert.isTrue(!result.contains('New Client'), 'GTB + Local hides New Client.');
         Assert.isTrue(!result.contains('Under X-Sell Monitoring'), 'GTB + Local hides Under X-Sell Monitoring.');
         Assert.isTrue(!result.contains('Deal Amount Mn'), 'GTB + Local additionally hides Deal Amount Mn.');
         Assert.isTrue(!result.contains('Commit. Deadline'), 'GTB + Local additionally hides Commitment Deadline.');
@@ -517,27 +522,15 @@ public with sharing class DMT_NBC_ClientRendererTest {
         DMT_ViewController.LineDataWrapper data = new DMT_ViewController.LineDataWrapper();
         Opportunity baseOpp = DMT_Test_DataFactory.generateOpportunity();
         DMT_Test_DataFactory.generateOpportunityLineItem(baseOpp);
-        DMT_Test_DataFactory.generateOpportunityClient(baseOpp.Id);
+        DMT_UTIL.createOpportunityClientRecord(baseOpp.Id);
 
-        data.opportunity = [
-            SELECT Id, Name, RecordTypeId, DMT_Product_Area__c, DMT_CurrencyText__c, DMT_CUR_Notional_Amount__c, DMT_Opportunity_amount__c, bbva_prtcp_tranche_amount__c, DMT_Capital_Action__c, DMT_Tenor__c, DMT_GlobalBanker__c, AccountId, Account.Name,
-                DMT_Booking_EFAN__c, DMT_Structured_GTB__c, DMT_NewClient__c, DMT_Under_X_Selling_Monitoring__c,
-                (SELECT Id, Product2Id, Product2.Name FROM OpportunityLineItems)
-            FROM Opportunity
-            WHERE Id = :baseOpp.Id
-            LIMIT 1
-        ];
-        // Populated explicitly (not queried above) so the GTB renderer can read it without an SObjectException;
-        // defaults to Global so existing tests keep exercising the original 3-field GTB hide-list.
+        // CIBGLOBALD-5255 - Opportunity and client read as DMT_ViewController.loadRelatedData reads them (every field the client renderers use, incl. the sector head lookup)
+        data.opportunity = DMT_View_Selector.getOpportunityWithRelatedData(baseOpp.Id, 'DMT_Opportunity');
+        // Set to Global so existing tests keep exercising the original 3-field GTB hide-list. // CIBGLOBALD-5255
         data.opportunity.DMT_Threshold_Type__c = 'Global';
         data.recordTypeId = String.valueOf(data.opportunity.RecordTypeId);
         data.clientAccount = data.opportunity.Account;
-        data.oppClient = [
-            SELECT  Id, DMT_MDE_Opportunity__c, DMT_Sector_Head__c, DMT_Industry__c, g_upd_lmscl_internal_ratg_type__c, DMT_Scoring__c, DMT_External_Rating_SP__c, DMT_External_Rating_Moodys__c, DMT_External_Rating_Fitch__c, DMT_tri__c, DMT_positioning__c, DMT_Commitment_Deadline__c, DMT_Guarantor_Name_Fiscal_ID__c
-            FROM DMT_Opportunity_Client__c
-            WHERE DMT_MDE_Opportunity__c = :baseOpp.Id
-            LIMIT 1
-        ];
+        data.oppClient = data.opportunity.DMT_MDE_Opportunities_Clients__r[0]; // CIBGLOBALD-5255
 
         // Ensure oppClient has populated fields for testing
         data.oppClient.DMT_Sector_Head__c = 'Head1';

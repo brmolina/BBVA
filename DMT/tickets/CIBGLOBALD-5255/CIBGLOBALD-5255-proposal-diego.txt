@@ -1,0 +1,45 @@
+Sobre la CIBGLOBALD-5255, he medido en DEV 15 guardados reales de Line (con rollback), atribuyendo cada query y cada DML a su método del trigger o elemento de flow. Te propongo estos puntos para que me digas go / no go en los que dependen de ti.
+
+Ahorro estimado en la transacción del usuario (suma de los 15 escenarios):
+- Solo lo obligatorio: -37% SOQL, -35% DML.
+- Obligatorio + todo lo opcional: -45% SOQL, -40% DML.
+- Ejemplos: Treasury Draft -> Proposal 19 -> 9 SOQL; Sanction Ready to close -> Closed Won 24 -> 16; 2 Risk Line Terms guardados por separado 18 -> 2.
+- La consolidación se sigue haciendo, pero en un Queueable con sus propios límites.
+- El snapshot y los renderers (puntos 5 y 6) se suman aparte, en el Close Task y al pintar las vistas.
+
+OBLIGATORIO (lo pide el ticket)
+
+1. Consolidación: decidir antes de consultar. Hoy createConsolidatedLine lanza 3-5 queries en cada guardado de Line antes de saber si tiene algo que consolidar. Sin cambio funcional.
+
+2. Consolidación en su propia transacción: un Queueable dedicado por transacción. No uso el buffer de DMT_AsyncOrchestrator porque con más de un payload lo manda a batch y en contexto batch descarta el segundo flush. En Bulk Import (batch) se queda síncrona para no perder nada. Saca 7-11 SOQL y 3-6 DML del guardado. Cambio: las consolidated lines y el evento de integración llegan unos segundos después del guardado.
+
+3. Errores de la consolidación al log. Hoy hay un catch vacío alrededor del insert / delete; pasa a DMT_LogExceptionPayload.
+
+4. Scheduled path de AfterCreateLine (Closed Won + True Delete) a Apex, dentro del mismo job y en orden: consolidar, Closed Won, TD. Hoy corre un minuto después del guardado de cualquier Line. Cambio: segundos en vez de un minuto. Pregunta: ¿el minuto estaba esperando algo (Passport, tareas de aprobación)?
+
+YA HABLADO CONTIGO
+
+5. Snapshot de aprobación desde el wrapper cacheado de DMT_ViewController. Hoy unas 9 SOQL por snapshot y 2 snapshots por Close Task. El ahorro lo mido en su paso.
+
+6. Queries de los renderers NBC (GTB, GTB Local, IBF) a DMT_ViewController: 2 SOQL por render, a 0.
+
+A TU CRITERIO
+
+7. Reconstruir la consolidación solo si cambia algo. Hoy cada guardado de una Line Closed Won, o Sanction en Approval / Ready to close, borra y reinserta sus consolidated lines y reenvía el evento aunque no cambie nada (también al coger el lock de edición). En PRE2, últimos 30 días: 449 filas borradas en 12 Lines. Cambio: la integración deja de recibir reenvíos idénticos. Pregunta: ¿el sistema destino depende de ese reenvío?
+Go / No go:
+
+8. Las actualizaciones que AfterCreateLine hace sobre la propia Line, al before trigger (Save_date_of_Proposal, Update_Won_Lost_Field, fechas de OP, label de Type of risk, Parent Code en renovación). Hoy cada una es un segundo guardado completo de la Line: 6-8 SOQL y 1 DML más cada vez. Sin cambio funcional.
+Go / No go:
+
+9. El resto de AfterCreateLine al trigger (flag del Passport, Cases, Team members, divisa y last level de Risk Line Terms, y en la creación Passport, team members y participants) y desactivar el flow. Mismo comportamiento, con el error real en vez de mensajes fijos (el mensaje fijo del Passport escondió el error en la prueba de la 4872). Pregunta: los participants se asignan dos veces al crear (AfterCreateLine y el flow async de Javier), ¿cuál se queda?
+Go / No go:
+
+10. Flows de validación de otros equipos (TRSR, OTHER, Final Status Change) a before trigger: hoy fallan después de todo el trabajo del after trigger. Tickets aparte con cada owner.
+Go / No go:
+
+OTRAS PREGUNTAS
+
+11. closeFather usa newLines[0]: en un guardado de varias Lines solo la primera expira las Treasury. ¿Lo arreglo aquí o se lo paso a su owner?
+12. ¿Qué método tenías en mente con lo de que se llama repetidamente? Mis candidatas: la consolidación (puntos 2 y 7) y los guardados dobles de AfterCreateLine (punto 8).
+
+Validación: cada paso se despliega solo, con un test de caracterización del comportamiento actual de cada rama del flow (como usuario de negocio y en bulk de 200), comparación del resultado registro a registro antes y después, y repetición de las 15 mediciones. Si algún número sube, paro.

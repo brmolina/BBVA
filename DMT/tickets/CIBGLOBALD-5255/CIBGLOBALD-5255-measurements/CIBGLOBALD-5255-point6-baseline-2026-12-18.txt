@@ -1,0 +1,9 @@
+CIBGLOBALD-5255 point 6 - baseline before the change (DEV, 2026-12-18, rolled back, scripts in scripts/point6/)
+DMT_ViewController.loadComponentsForView(recordId, viewType, one component). q = SOQL of the call. hash = SHA-256 (16 hex) of the HTML. Stable over 2 runs.
+S1 006gN00000AQQIrQAP (IB&F, sector head group DMT_Approvers22225) 'NBC Client' -> IBF   q=55 len=10142 hash=bce4516360521c7e
+S2 006gN00000AQQIrQAP 'GTB Global Client' -> GTB renderer, empty for IB&F                     q=53 len=413   hash=63caad88714856bd
+S3 006gN00000AQQIrQAP 'GTB Local NBC Client' -> no renderer (not GTB)                         q=53 len=416   hash=ebf62d5960e84bf4
+S4 006gN00000Atm2HQAR (GTB06, no sector head) 'GTB Local NBC Client' -> GTB_Local            q=64 len=7737  hash=360b9b0f7caa989a
+S5 006gN00000Atm2HQAR 'NBC Client' -> no renderer (not IB&F)                                  q=64 len=406   hash=f626cfeb80bc2e1c
+S6 a5ugN00000038U5QAI (Treasury MX) 'Products' (Line_Treasury) -> MX                          q=22 len=1345  hash=a3d7e79bed7d6b17
+Expected after 6a+6b: S1 54 (Q1 to 0, Q2 in DMT_ViewController), others equal; every hash identical. After 6c: S6 22 (custom metadata not counted), hash identical.

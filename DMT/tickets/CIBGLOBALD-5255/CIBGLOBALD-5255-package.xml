@@ -1,0 +1,29 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<Package xmlns="http://soap.sforce.com/2006/04/metadata">
+    <!-- Order: DMT_Line_Helper (refreshSanctionConsolidatedLinesForRiskTerms) must exist before DMT_Risk_Line_Term_TriggerHandler calls it. -->
+    <!-- DMT_Risk_Line_Term_TriggerHandler: DMTPRE2 version (CIBGLOBALD-4709, Cavir) aligned into DEV before measuring; not a CIBGLOBALD-5255 change yet. -->
+    <!-- DMT_ApprovalChangeStep_Handler: queryDirectChildSections (Close Task SOQL, implemented 2026-12-15 during CIBGLOBALD-4872, carried to this ticket). -->
+    <!-- Point 6 (renderer queries to DMT_ViewController), deploy order: DMT_DataRequirementRenderer (interface, needs only the existing LineDataWrapper) -> DMT_View_Selector (getLatestCompletedApprovalTaskForGroup, getOperationalRestrictionsOrdered) -> DMT_RendererFactory (getDataRequirements) -> DMT_ViewController (loadDataForComponents, DATA_SECTOR_HEAD_APPROVAL_TASK) -> the three DMT_NBC_OppClientRenderer_* (read the constant and the wrapper fields) -> the three client delegators -> DMT_RendererDataRequirementsTest (new). -->
+    <!-- Point 16: DMT_NBC_ClientRendererTest repaired (base = DMTPRE2 version); deploys alone, needs nothing new. -->
+    <types>
+        <members>DMT_ApprovalChangeStep_Handler</members>
+        <members>DMT_DataRequirementRenderer</members>
+        <members>DMT_View_Selector</members>
+        <members>DMT_RendererFactory</members>
+        <members>DMT_ViewController</members>
+        <members>DMT_NBC_OppClientRenderer_IBF</members>
+        <members>DMT_NBC_OppClientRenderer_GTB</members>
+        <members>DMT_NBC_OppClientRenderer_GTB_Local</members>
+        <members>DMT_NBC_ClientRenderer</members>
+        <members>DMT_GTB_Global_ClientRenderer</members>
+        <members>DMT_GTB_Local_ClientRenderer</members>
+        <members>DMT_TreasuryProductsRenderer_MX</members>
+        <members>DMT_ProductsRenderer</members>
+        <members>DMT_RendererDataRequirementsTest</members>
+        <members>DMT_TreasuryProductsRenderer_MXTest</members>
+        <members>DMT_NBC_ClientRendererTest</members>
+        <members>DMT_Risk_Line_Term_TriggerHandler</members>
+        <name>ApexClass</name>
+    </types>
+    <version>65.0</version>
+</Package>

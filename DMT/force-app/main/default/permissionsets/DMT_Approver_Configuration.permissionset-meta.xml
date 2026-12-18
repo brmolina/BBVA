@@ -600,6 +600,8 @@
         <apexClass>UserTriggerHandler</apexClass>
         <enabled>true</enabled>
     </classAccesses>
+    <!-- CIBGLOBALD-5255 -->
+    <classAccesses><apexClass>DMT_DataRequirementRenderer</apexClass><enabled>true</enabled></classAccesses>
     <customPermissions>
         <enabled>true</enabled>
         <name>DMT_Access</name>
