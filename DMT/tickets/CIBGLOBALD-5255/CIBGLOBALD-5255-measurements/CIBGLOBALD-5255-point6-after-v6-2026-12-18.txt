@@ -1,0 +1,13 @@
+CIBGLOBALD-5255 point 6 v6 (QA round 1 fixes: per-component try/catch in DMT_RendererFactory.getDataRequirements + tests), deploy 0AfgN000003qJ01SAE, DEV, 2026-12-18, same scripts, rolled back.
+S1 q=58 len=10142 hash=bce4516360521c7e
+S2 q=57 len=413   hash=63caad88714856bd
+S3 q=57 len=416   hash=ebf62d5960e84bf4
+S4 q=68 len=7737  hash=360b9b0f7caa989a
+S5 q=68 len=406   hash=f626cfeb80bc2e1c
+S6 q=26 len=1345  hash=a3d7e79bed7d6b17   (S6 again x2: 26)
+Every HTML hash identical to the baseline. +4 in every scenario vs the 6c run (22..64): environment, not code.
+Source (S6 traced, log 07LgN0000098JQDUA2): the view's HPG data goes through iaso; every iaso service call costs 3 counted queries on
+GBL_Rest_Services_Url__c (custom setting) and the first one also User.FederationIdentifier = 4. 12 GBL_Rest_Services_Url__c queries in
+this run = one iaso call more than in the 22-query runs; whether that call happens depends on the iaso token / response cache, which is why
+the +4 came and went during the day (morning 22, after 6a+6b 26, after 6c 22, now 26) with no code change. Only our classes changed in DEV
+since 13:30 UTC (Tooling ApexClass / ApexTrigger LastModifiedDate). The try/catch adds no query.

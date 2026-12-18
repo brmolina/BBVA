@@ -11,7 +11,7 @@
 // generically via DMT_ProductMetadataRenderService.getConfiguredFieldsByObject() (see either
 // renderer's header for how a computed display value maps back to its real stored field). All four
 // Products record types are tracked by a renderer.
-public without sharing class DMT_ProductsRenderer implements DMT_ViewRenderer, DMT_FieldTrackableRenderer, DMT_MultiObjectFieldTrackableRenderer, DMT_TrackedComponent {
+public without sharing class DMT_ProductsRenderer implements DMT_ViewRenderer, DMT_FieldTrackableRenderer, DMT_MultiObjectFieldTrackableRenderer, DMT_TrackedComponent, DMT_DataRequirementRenderer { // CIBGLOBALD-5255
     private static Map<String, DMT_ViewRenderer> recordTypeRenderers = new Map<String, DMT_ViewRenderer>();
 
     public Boolean isComponentTracked() {
@@ -87,6 +87,20 @@ public without sharing class DMT_ProductsRenderer implements DMT_ViewRenderer, D
             return ((DMT_MultiObjectFieldTrackableRenderer) renderer).getChildSections(record);
         }
         return new List<DMT_ApprovalChangeStep_Helper.ChildSection>();
+    }
+
+    /**
+     * CIBGLOBALD-5255 - Requirements of the renderer resolveRenderer picks for this data (same route as renderHtml),
+     * never a union across geography variants.
+     */
+    public Set<String> getDataRequirements(DMT_ViewController.LineDataWrapper data) {
+        if (data == null) {
+            return new Set<String>();
+        }
+        DMT_ViewRenderer renderer = resolveRenderer(data.recordTypeId, data.line?.Booking_Geography__c);
+        return renderer instanceof DMT_DataRequirementRenderer
+            ? ((DMT_DataRequirementRenderer) renderer).getDataRequirements(data)
+            : new Set<String>();
     }
 
     public String renderHtml(DMT_ViewController.LineDataWrapper data) {

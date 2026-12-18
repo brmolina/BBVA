@@ -1,0 +1,266 @@
+CIBGLOBALD-5255 - baseline 2026-12-17, DMT_TCM_DEV, rolled back, user System Administrator (validation flows skip admins)
+Totals from Limits (whole save incl. cascades); per-component lines from the debug log (attribute-log.py)
+
+===== S01_insert_treasury.log | SOQL 7 | DML 3
+    0 SOQL   1 DML  APEX execute_anonymous_apex  :: 
+    1 SOQL   0 DML  FLOW BeforeCreateLine :: Get_Approver_By_Global_Banker
+    1 SOQL   0 DML  APEX dmt_line_trigger BeforeInsert :: DMT_Line_Helper.fillFields
+    1 SOQL   0 DML  FLOW AfterCreateLine :: Get_Line_Passport_RecordType_Id
+    1 SOQL   0 DML  APEX dmt_passport_trigger AfterInsert :: DMT_Passport_TriggerHelper.processPassportIntegrationPayload  <== via FLOW AfterCreateLine.Create_Passport
+    0 SOQL   1 DML  FLOW AfterCreateLine :: Create_Passport
+    1 SOQL   0 DML  FLOW AfterCreateLine :: Get_Coverage_Client_Team
+    0 SOQL   1 DML  FLOW AfterCreateLine :: Create_Team_Members
+    2 SOQL   0 DML  APEX DMT_AssignParticipantsByUO.assignParticipants  ::   <== via FLOW AfterCreateLine.Assign_Participants_By_UO
+
+===== S02_insert_other.log | SOQL 7 | DML 3
+    0 SOQL   1 DML  APEX execute_anonymous_apex  :: 
+    1 SOQL   0 DML  FLOW BeforeCreateLine :: Get_Approver_By_Global_Banker
+    1 SOQL   0 DML  APEX dmt_line_trigger BeforeInsert :: DMT_Line_Helper.fillFields
+    1 SOQL   0 DML  FLOW AfterCreateLine :: Get_Line_Passport_RecordType_Id
+    1 SOQL   0 DML  APEX dmt_passport_trigger AfterInsert :: DMT_Passport_TriggerHelper.processPassportIntegrationPayload  <== via FLOW AfterCreateLine.Create_Passport
+    0 SOQL   1 DML  FLOW AfterCreateLine :: Create_Passport
+    1 SOQL   0 DML  FLOW AfterCreateLine :: Get_Coverage_Client_Team
+    0 SOQL   1 DML  FLOW AfterCreateLine :: Create_Team_Members
+    2 SOQL   0 DML  APEX DMT_AssignParticipantsByUO.assignParticipants  ::   <== via FLOW AfterCreateLine.Assign_Participants_By_UO
+
+===== S03_treasury_draft_comment.log | SOQL 11 | DML 2
+    0 SOQL   1 DML  APEX execute_anonymous_apex  :: 
+    1 SOQL   0 DML  APEX dmt_line_trigger BeforeUpdate :: DMT_Line_Helper.fillFields
+    1 SOQL   0 DML  APEX dmt_line_trigger BeforeUpdate :: DMT_Line_Helper.updateLastModifiedByHuman
+    4 SOQL   0 DML  APEX dmt_line_trigger AfterUpdate :: DMT_Line_Helper.createConsolidatedLinesAfterUpdate
+    2 SOQL   0 DML  APEX dmt_line_trigger AfterUpdate :: DMT_Line_Helper.closeFather
+    1 SOQL   0 DML  APEX dmt_line_trigger AfterUpdate :: DMT_Line_Helper.syncCustomAssociationName
+    1 SOQL   0 DML  FLOW AfterCreateLine :: (hidden: related-field lookups / interview)
+    1 SOQL   1 DML  FLOW AfterCreateLine :: Passport_Is_Obsoleted_Passport_Save
+
+===== S04_treasury_draft_to_proposal.log | SOQL 19 | DML 2
+    0 SOQL   1 DML  APEX execute_anonymous_apex  :: 
+    1 SOQL   0 DML  APEX dmt_line_trigger BeforeUpdate :: DMT_Line_Helper.fillFields
+    1 SOQL   0 DML  APEX dmt_line_trigger BeforeUpdate :: DMT_Line_Helper.updateLastModifiedByHuman
+    1 SOQL   0 DML  APEX dmt_line_trigger BeforeUpdate :: DMT_Line_Helper.validateRiskLineTermContinuity
+    3 SOQL   0 DML  APEX dmt_line_trigger AfterUpdate :: DMT_Line_Helper.createConsolidatedLinesAfterUpdate
+    2 SOQL   0 DML  APEX dmt_line_trigger AfterUpdate :: DMT_Line_Helper.closeFather
+    1 SOQL   0 DML  APEX dmt_line_trigger AfterUpdate :: DMT_Line_Helper.syncCustomAssociationName
+    2 SOQL   0 DML  APEX dmt_line_trigger AfterUpdate :: DMT_Line_Helper.enqueueAutoWorkflowOnStatusChange
+    1 SOQL   0 DML  FLOW DMT TRSR Line Validations :: (hidden: related-field lookups / interview)
+    1 SOQL   0 DML  APEX dmt_line_trigger BeforeUpdate :: DMT_Line_Helper.updateLastModifiedByHuman  <== via FLOW AfterCreateLine.Save_date_of_Proposal
+    2 SOQL   0 DML  APEX dmt_line_trigger AfterUpdate :: DMT_Line_Helper.createConsolidatedLinesAfterUpdate  <== via FLOW AfterCreateLine.Save_date_of_Proposal
+    2 SOQL   0 DML  APEX dmt_line_trigger AfterUpdate :: DMT_Line_Helper.closeFather  <== via FLOW AfterCreateLine.Save_date_of_Proposal
+    1 SOQL   0 DML  APEX dmt_line_trigger AfterUpdate :: DMT_Line_Helper.syncCustomAssociationName  <== via FLOW AfterCreateLine.Save_date_of_Proposal
+    1 SOQL   1 DML  FLOW AfterCreateLine :: Save_date_of_Proposal
+
+===== S05_treasury_proposal_to_approval.log | SOQL 16 | DML 4
+    0 SOQL   1 DML  APEX execute_anonymous_apex  :: 
+    1 SOQL   0 DML  FLOW BeforeCreateLine :: Get_Current_User_Team_Member
+    1 SOQL   0 DML  APEX dmt_line_trigger BeforeUpdate :: DMT_Line_Helper.fillFields
+    1 SOQL   0 DML  APEX dmt_line_trigger BeforeUpdate :: DMT_Line_Helper.updateLastModifiedByHuman
+    1 SOQL   0 DML  APEX dmt_line_trigger BeforeUpdate :: DMT_Line_Helper.validateRiskLineTermContinuity
+    3 SOQL   2 DML  APEX dmt_line_trigger AfterUpdate :: DMT_Line_Helper.createConsolidatedLinesAfterUpdate
+    2 SOQL   0 DML  APEX DMT_Consolidated_Line_PETrigger AfterInsert :: DMT_RiskPositionLine_Helper.getLineIds
+    1 SOQL   0 DML  APEX DMT_Consolidated_Line_PETrigger AfterInsert :: DMT_RiskPositionLine_Helper.getLineInfo
+    0 SOQL   1 DML  APEX DMT_Consolidated_Line_PETrigger AfterInsert :: DMT_IntegrationEventHandler.publishFromRecords
+    1 SOQL   0 DML  APEX dmt_line_trigger AfterUpdate :: DMT_Line_Helper.closeFather
+    1 SOQL   0 DML  APEX dmt_line_trigger AfterUpdate :: DMT_Line_Helper.syncCustomAssociationName
+    1 SOQL   0 DML  APEX dmt_line_trigger AfterUpdate :: DMT_Line_Helper.restartApprovalTasksOnLineResubmission
+    2 SOQL   0 DML  APEX dmt_line_trigger AfterUpdate :: DMT_Line_Helper.enqueueAutoWorkflowOnStatusChange
+    1 SOQL   0 DML  FLOW DMT TRSR Line Validations :: (hidden: related-field lookups / interview)
+
+===== S06_treasury_approval_to_rtc.log | SOQL 17 | DML 1
+    0 SOQL   1 DML  APEX execute_anonymous_apex  :: 
+    1 SOQL   0 DML  FLOW BeforeCreateLine :: Get_Current_User_Team_Member
+    2 SOQL   0 DML  APEX dmt_line_trigger BeforeUpdate :: DMT_Line_Helper.avoidPassingApproval
+    1 SOQL   0 DML  APEX dmt_line_trigger BeforeUpdate :: DMT_Line_Helper.fillFields
+    1 SOQL   0 DML  APEX dmt_line_trigger BeforeUpdate :: DMT_Line_Helper.updateLastModifiedByHuman
+    1 SOQL   0 DML  APEX dmt_line_trigger BeforeUpdate :: DMT_Line_Helper.validateRiskLineTermContinuity
+    3 SOQL   0 DML  APEX dmt_line_trigger AfterUpdate :: DMT_Line_Helper.createConsolidatedLinesAfterUpdate
+    2 SOQL   0 DML  APEX dmt_line_trigger AfterUpdate :: DMT_Line_Helper.closeFather
+    1 SOQL   0 DML  APEX dmt_line_trigger AfterUpdate :: DMT_Line_Helper.syncCustomAssociationName
+    1 SOQL   0 DML  APEX dmt_line_trigger AfterUpdate :: DMT_Line_Helper.enqueueRecalculateApprovals
+    2 SOQL   0 DML  APEX dmt_line_trigger AfterUpdate :: DMT_Line_Helper.enqueueAutoWorkflowOnStatusChange
+    1 SOQL   0 DML  FLOW DMT Validate Line Final Status Change :: (hidden: related-field lookups / interview)
+    1 SOQL   0 DML  FLOW DMT Validate Line Final Status Change :: Get_MDT_Change_Status_Line
+
+===== S07_treasury_proposal_to_draft.log | SOQL 17 | DML 3
+    0 SOQL   1 DML  APEX execute_anonymous_apex  :: 
+    1 SOQL   0 DML  APEX dmt_line_trigger BeforeUpdate :: DMT_Line_Helper.fillFields
+    1 SOQL   0 DML  APEX dmt_line_trigger BeforeUpdate :: DMT_Line_Helper.updateLastModifiedByHuman
+    1 SOQL   0 DML  APEX dmt_line_trigger BeforeUpdate :: DMT_Line_Helper.validateRiskLineTermContinuity
+    3 SOQL   2 DML  APEX dmt_line_trigger AfterUpdate :: DMT_Line_Helper.createConsolidatedLinesAfterUpdate
+    2 SOQL   0 DML  APEX DMT_Consolidated_Line_PETrigger AfterInsert :: DMT_RiskPositionLine_Helper.getLineIds
+    1 SOQL   0 DML  APEX DMT_Consolidated_Line_PETrigger AfterInsert :: DMT_RiskPositionLine_Helper.getLineInfo
+    1 SOQL   0 DML  APEX dmt_line_trigger AfterUpdate :: DMT_Line_Helper.closeFather
+    1 SOQL   0 DML  APEX dmt_line_trigger AfterUpdate :: DMT_Line_Helper.syncCustomAssociationName
+    4 SOQL   0 DML  APEX dmt_line_trigger AfterUpdate :: DMT_CloseWonNotificationService.sendDraftLineNotifications
+    1 SOQL   0 DML  FLOW AfterCreateLine :: (hidden: related-field lookups / interview)
+    1 SOQL   0 DML  FLOW AfterCreateLine :: Update_Related_Cases
+
+===== S08_treasury_currency_change.log | SOQL 21 | DML 4
+    0 SOQL   1 DML  APEX execute_anonymous_apex  :: 
+    1 SOQL   0 DML  APEX dmt_line_trigger BeforeUpdate :: DMT_Line_Helper.fillFields
+    1 SOQL   0 DML  APEX dmt_line_trigger BeforeUpdate :: DMT_Line_Helper.updateLastModifiedByHuman
+    4 SOQL   0 DML  APEX dmt_line_trigger AfterUpdate :: DMT_Line_Helper.createConsolidatedLinesAfterUpdate
+    2 SOQL   0 DML  APEX dmt_line_trigger AfterUpdate :: DMT_Line_Helper.closeFather
+    1 SOQL   0 DML  APEX dmt_line_trigger AfterUpdate :: DMT_Line_Helper.syncCustomAssociationName
+    1 SOQL   0 DML  FLOW AfterCreateLine :: (hidden: related-field lookups / interview)
+    1 SOQL   1 DML  FLOW Before Update AMIWEB Risk Line :: (hidden: related-field lookups / interview)
+    1 SOQL   0 DML  APEX dmt_risk_line_term_trigger BeforeUpdate :: DMT_Risk_Line_Term_Helper.updateLastModifiedByHuman  <== via FLOW AfterCreateLine.Update_risk_Currencies
+    1 SOQL   0 DML  APEX dmt_line_trigger BeforeUpdate :: DMT_Line_Helper.updateLastModifiedByHuman  <== via FLOW AfterCreateLine.Update_risk_Currencies
+    2 SOQL   0 DML  APEX dmt_line_trigger AfterUpdate :: DMT_Line_Helper.createConsolidatedLinesAfterUpdate  <== via FLOW AfterCreateLine.Update_risk_Currencies
+    2 SOQL   0 DML  APEX dmt_line_trigger AfterUpdate :: DMT_Line_Helper.closeFather  <== via FLOW AfterCreateLine.Update_risk_Currencies
+    1 SOQL   0 DML  APEX dmt_line_trigger AfterUpdate :: DMT_Line_Helper.syncCustomAssociationName  <== via FLOW AfterCreateLine.Update_risk_Currencies
+    2 SOQL   1 DML  FLOW AfterCreateLine :: Update_risk_Currencies
+    1 SOQL   1 DML  FLOW AfterCreateLine :: Passport_Is_Obsoleted_Passport_Save
+
+===== S09_sanction_approval_comment.log | SOQL 14 | DML 6
+    0 SOQL   1 DML  APEX execute_anonymous_apex  :: 
+    1 SOQL   0 DML  FLOW BeforeCreateLine :: Get_Current_User_Team_Member
+    1 SOQL   0 DML  APEX dmt_line_trigger BeforeUpdate :: DMT_Line_Helper.fillFields
+    1 SOQL   0 DML  APEX dmt_line_trigger BeforeUpdate :: DMT_Line_Helper.updateLastModifiedByHuman
+    4 SOQL   2 DML  APEX dmt_line_trigger AfterUpdate :: DMT_Line_Helper.createConsolidatedLinesAfterUpdate
+    2 SOQL   0 DML  APEX DMT_Consolidated_Line_PETrigger AfterInsert :: DMT_RiskPositionLine_Helper.getLineIds
+    1 SOQL   0 DML  APEX DMT_Consolidated_Line_PETrigger AfterInsert :: DMT_RiskPositionLine_Helper.getLineInfo
+    0 SOQL   1 DML  APEX DMT_Consolidated_Line_PETrigger AfterInsert :: DMT_IntegrationEventHandler.publishFromRecords
+    1 SOQL   0 DML  APEX dmt_line_trigger AfterUpdate :: DMT_Line_Helper.closeFather
+    1 SOQL   0 DML  APEX dmt_line_trigger AfterUpdate :: DMT_Line_Helper.syncCustomAssociationName
+    1 SOQL   0 DML  FLOW AfterCreateLine :: (hidden: related-field lookups / interview)
+    0 SOQL   1 DML  APEX dmt_passport_trigger AfterUpdate :: DTM_Task_Helper.processPassportChange  <== via FLOW AfterCreateLine.Passport_Is_Obsoleted_Passport_Save
+    1 SOQL   1 DML  FLOW AfterCreateLine :: Passport_Is_Obsoleted_Passport_Save
+
+===== S10_sanction_rtc_to_closedwon.log | SOQL 26 | DML 7
+    0 SOQL   1 DML  APEX execute_anonymous_apex  :: 
+    1 SOQL   0 DML  FLOW BeforeCreateLine :: Get_Current_User_Team_Member
+    2 SOQL   0 DML  APEX dmt_line_trigger BeforeUpdate :: DMT_Line_Helper.avoidPassingApproval
+    1 SOQL   0 DML  APEX dmt_line_trigger BeforeUpdate :: DMT_Line_Helper.blockReadyToCloseWithProspectInMultiholder
+    1 SOQL   0 DML  APEX dmt_line_trigger BeforeUpdate :: DMT_Line_Helper.fillFields
+    1 SOQL   0 DML  APEX dmt_line_trigger BeforeUpdate :: DMT_Line_Helper.updateLastModifiedByHuman
+    1 SOQL   0 DML  APEX dmt_line_trigger BeforeUpdate :: DMT_Line_Helper.validateRiskLineTermContinuity
+    5 SOQL   0 DML  APEX dmt_line_trigger AfterUpdate :: DMT_OperationClosureService.afterLinesUpdate
+    4 SOQL   2 DML  APEX dmt_line_trigger AfterUpdate :: DMT_Line_Helper.createConsolidatedLinesAfterUpdate
+    2 SOQL   0 DML  APEX DMT_Consolidated_Line_PETrigger AfterInsert :: DMT_RiskPositionLine_Helper.getLineIds
+    1 SOQL   0 DML  APEX DMT_Consolidated_Line_PETrigger AfterInsert :: DMT_RiskPositionLine_Helper.getLineInfo
+    0 SOQL   1 DML  APEX DMT_Consolidated_Line_PETrigger AfterInsert :: DMT_IntegrationEventHandler.publishFromRecords
+    1 SOQL   0 DML  APEX dmt_line_trigger AfterUpdate :: DMT_Line_Helper.closeFather
+    1 SOQL   0 DML  APEX dmt_line_trigger AfterUpdate :: DMT_Line_Helper.syncCustomAssociationName
+    1 SOQL   0 DML  FLOW AfterCreateLine :: (hidden: related-field lookups / interview)
+    1 SOQL   0 DML  FLOW AfterTriggerLineShare :: (hidden: related-field lookups / interview)
+    1 SOQL   1 DML  FLOW AfterTriggerLineShare :: Update_Line_Share
+    2 SOQL   2 DML  FLOW AfterCreateLine :: Update_Team_member_risk_edit_Closed
+
+===== S11_sanction_lock.log | SOQL 13 | DML 4
+    0 SOQL   1 DML  APEX execute_anonymous_apex  :: 
+    1 SOQL   0 DML  FLOW BeforeCreateLine :: Get_Current_User_Team_Member
+    1 SOQL   0 DML  APEX dmt_line_trigger BeforeUpdate :: DMT_Line_Helper.fillFields
+    1 SOQL   0 DML  APEX dmt_line_trigger BeforeUpdate :: DMT_Line_Helper.updateLastModifiedByHuman
+    4 SOQL   2 DML  APEX dmt_line_trigger AfterUpdate :: DMT_Line_Helper.createConsolidatedLinesAfterUpdate
+    2 SOQL   0 DML  APEX DMT_Consolidated_Line_PETrigger AfterInsert :: DMT_RiskPositionLine_Helper.getLineIds
+    1 SOQL   0 DML  APEX DMT_Consolidated_Line_PETrigger AfterInsert :: DMT_RiskPositionLine_Helper.getLineInfo
+    0 SOQL   1 DML  APEX DMT_Consolidated_Line_PETrigger AfterInsert :: DMT_IntegrationEventHandler.publishFromRecords
+    1 SOQL   0 DML  APEX dmt_line_trigger AfterUpdate :: DMT_Line_Helper.closeFather
+    1 SOQL   0 DML  APEX dmt_line_trigger AfterUpdate :: DMT_Line_Helper.syncCustomAssociationName
+    1 SOQL   0 DML  FLOW AfterCreateLine :: (hidden: related-field lookups / interview)
+
+===== S12_treasury_approval_lock.log | SOQL 11 | DML 1
+    0 SOQL   1 DML  APEX execute_anonymous_apex  :: 
+    1 SOQL   0 DML  FLOW BeforeCreateLine :: Get_Current_User_Team_Member
+    1 SOQL   0 DML  APEX dmt_line_trigger BeforeUpdate :: DMT_Line_Helper.fillFields
+    1 SOQL   0 DML  APEX dmt_line_trigger BeforeUpdate :: DMT_Line_Helper.updateLastModifiedByHuman
+    4 SOQL   0 DML  APEX dmt_line_trigger AfterUpdate :: DMT_Line_Helper.createConsolidatedLinesAfterUpdate
+    2 SOQL   0 DML  APEX dmt_line_trigger AfterUpdate :: DMT_Line_Helper.closeFather
+    1 SOQL   0 DML  APEX dmt_line_trigger AfterUpdate :: DMT_Line_Helper.syncCustomAssociationName
+    1 SOQL   0 DML  FLOW AfterCreateLine :: (hidden: related-field lookups / interview)
+
+===== S13_riskterms_one_dml.log | SOQL 10 | DML 4
+    0 SOQL   1 DML  APEX execute_anonymous_apex  :: 
+    1 SOQL   0 DML  APEX dmt_risk_line_term_trigger BeforeUpdate :: DMT_Risk_Line_Term_Helper.updateLastModifiedByHuman
+    6 SOQL   2 DML  APEX dmt_risk_line_term_trigger AfterUpdate :: DMT_Line_Helper.refreshSanctionConsolidatedLinesForRiskTerms
+    2 SOQL   0 DML  APEX DMT_Consolidated_Line_PETrigger AfterInsert :: DMT_RiskPositionLine_Helper.getLineIds
+    1 SOQL   0 DML  APEX DMT_Consolidated_Line_PETrigger AfterInsert :: DMT_RiskPositionLine_Helper.getLineInfo
+    0 SOQL   1 DML  APEX DMT_Consolidated_Line_PETrigger AfterInsert :: DMT_IntegrationEventHandler.publishFromRecords
+
+===== S14_riskterms_dml_each.log | SOQL 18 | DML 8
+    0 SOQL   2 DML  APEX execute_anonymous_apex  :: 
+    2 SOQL   0 DML  APEX dmt_risk_line_term_trigger BeforeUpdate :: DMT_Risk_Line_Term_Helper.updateLastModifiedByHuman
+   10 SOQL   4 DML  APEX dmt_risk_line_term_trigger AfterUpdate :: DMT_Line_Helper.refreshSanctionConsolidatedLinesForRiskTerms
+    4 SOQL   0 DML  APEX DMT_Consolidated_Line_PETrigger AfterInsert :: DMT_RiskPositionLine_Helper.getLineIds
+    2 SOQL   0 DML  APEX DMT_Consolidated_Line_PETrigger AfterInsert :: DMT_RiskPositionLine_Helper.getLineInfo
+    0 SOQL   2 DML  APEX DMT_Consolidated_Line_PETrigger AfterInsert :: DMT_IntegrationEventHandler.publishFromRecords
+
+===== S15_treasury_rtc_to_closedwon.log | SOQL 42 | DML 16
+    0 SOQL   1 DML  APEX execute_anonymous_apex  :: 
+    2 SOQL   0 DML  FLOW BeforeCreateLine :: Get_Current_User_Team_Member
+    2 SOQL   0 DML  APEX dmt_line_trigger BeforeUpdate :: DMT_Line_Helper.avoidPassingApproval
+    1 SOQL   0 DML  APEX dmt_line_trigger BeforeUpdate :: DMT_Line_Helper.blockReadyToCloseWithProspectInMultiholder
+    2 SOQL   0 DML  APEX dmt_line_trigger BeforeUpdate :: DMT_Line_Helper.updateLastModifiedByHuman
+    5 SOQL   2 DML  APEX dmt_line_trigger AfterUpdate :: DMT_OperationClosureService.afterLinesUpdate
+    1 SOQL   0 DML  FLOW Agreements not completed :: (hidden: related-field lookups / interview)
+    1 SOQL   0 DML  APEX Task AfterUpdate :: DTM_Task_Helper.buildTaskEvents
+    0 SOQL   1 DML  APEX Task AfterUpdate :: DTM_Task_Helper.publish
+    1 SOQL   0 DML  APEX Task AfterUpdate :: ActivitiesUtils.updateLineFromTask
+    1 SOQL   0 DML  APEX Task AfterUpdate :: DTM_Task_Helper.buildTaskEvents  <== via FLOW After Task Trigger.Update_user_who_complete_task
+    0 SOQL   1 DML  APEX Task AfterUpdate :: DTM_Task_Helper.publish  <== via FLOW After Task Trigger.Update_user_who_complete_task
+    1 SOQL   0 DML  APEX Task AfterUpdate :: ActivitiesUtils.updateLineFromTask  <== via FLOW After Task Trigger.Update_user_who_complete_task
+    0 SOQL   1 DML  FLOW After Task Trigger :: Update_user_who_complete_task
+    1 SOQL   0 DML  FLOW After Task Trigger :: Get_case_update
+    0 SOQL   1 DML  FLOW Case Management_1 :: myRule_77_A1
+    5 SOQL   4 DML  APEX dmt_line_trigger AfterUpdate :: DMT_Line_Helper.createConsolidatedLinesAfterUpdate
+    4 SOQL   0 DML  APEX DMT_Consolidated_Line_PETrigger AfterInsert :: DMT_RiskPositionLine_Helper.getLineIds
+    2 SOQL   0 DML  APEX DMT_Consolidated_Line_PETrigger AfterInsert :: DMT_RiskPositionLine_Helper.getLineInfo
+    0 SOQL   2 DML  APEX DMT_Consolidated_Line_PETrigger AfterInsert :: DMT_IntegrationEventHandler.publishFromRecords
+    6 SOQL   1 DML  APEX dmt_line_trigger AfterUpdate :: DMT_Line_Helper.closeFather
+    2 SOQL   0 DML  APEX dmt_line_trigger AfterUpdate :: DMT_Line_Helper.syncCustomAssociationName
+    1 SOQL   0 DML  FLOW AfterCreateLine :: (hidden: related-field lookups / interview)
+    0 SOQL   1 DML  APEX dmt_passport_trigger AfterUpdate :: DTM_Task_Helper.processPassportChange  <== via FLOW AfterCreateLine.Passport_Is_Obsoleted_Passport_Save
+    1 SOQL   1 DML  FLOW AfterCreateLine :: Passport_Is_Obsoleted_Passport_Save
+    1 SOQL   0 DML  APEX dmt_line_trigger AfterUpdate :: DMT_Line_Helper.enqueueRecalculateApprovals
+    1 SOQL   0 DML  FLOW DMT Validate Line Final Status Change :: Get_MDT_Change_Status_Line
+    1 SOQL   0 DML  FLOW AfterCreateLine :: Update_Team_member_risk_edit_Closed
+
+===== S16_other_lastlevel_change.log | SOQL 20 | DML 5
+    0 SOQL   1 DML  APEX execute_anonymous_apex  :: 
+    1 SOQL   0 DML  APEX dmt_line_trigger BeforeUpdate :: DMT_Line_Helper.fillFields
+    1 SOQL   0 DML  APEX dmt_line_trigger BeforeUpdate :: DMT_Line_Helper.updateLastModifiedByHuman
+    4 SOQL   0 DML  APEX dmt_line_trigger AfterUpdate :: DMT_Line_Helper.createConsolidatedLinesAfterUpdate
+    1 SOQL   0 DML  APEX dmt_line_trigger AfterUpdate :: DMT_Line_Helper.closeFather
+    1 SOQL   0 DML  APEX dmt_line_trigger AfterUpdate :: DMT_Line_Helper.syncCustomAssociationName
+    1 SOQL   0 DML  FLOW AfterCreateLine :: (hidden: related-field lookups / interview)
+    1 SOQL   0 DML  FLOW AfterCreateLine :: Get_taxonomy_last_level_label
+    1 SOQL   1 DML  FLOW Before Update AMIWEB Risk Line :: (hidden: related-field lookups / interview)
+    1 SOQL   0 DML  APEX dmt_risk_line_term_trigger BeforeUpdate :: DMT_Risk_Line_Term_Helper.updateLastModifiedByHuman  <== via FLOW AfterCreateLine.Update_LastLevel_Id
+    1 SOQL   1 DML  FLOW AfterCreateLine :: Update_LastLevel_Id
+    1 SOQL   0 DML  APEX dmt_line_trigger BeforeUpdate :: DMT_Line_Helper.updateLastModifiedByHuman  <== via FLOW AfterCreateLine.Update_last_level_label
+    2 SOQL   0 DML  APEX dmt_line_trigger AfterUpdate :: DMT_Line_Helper.createConsolidatedLinesAfterUpdate  <== via FLOW AfterCreateLine.Update_last_level_label
+    1 SOQL   0 DML  APEX dmt_line_trigger AfterUpdate :: DMT_Line_Helper.closeFather  <== via FLOW AfterCreateLine.Update_last_level_label
+    1 SOQL   0 DML  APEX dmt_line_trigger AfterUpdate :: DMT_Line_Helper.syncCustomAssociationName  <== via FLOW AfterCreateLine.Update_last_level_label
+    1 SOQL   1 DML  FLOW AfterCreateLine :: Update_last_level_label
+    1 SOQL   1 DML  FLOW AfterCreateLine :: Passport_Is_Obsoleted_Passport_Save
+
+===== S17_insert_renewal.log | SOQL 17 | DML 6
+    0 SOQL   1 DML  APEX execute_anonymous_apex  :: 
+    1 SOQL   0 DML  FLOW BeforeCreateLine :: Get_Approver_By_Global_Banker
+    1 SOQL   0 DML  APEX dmt_line_trigger BeforeInsert :: DMT_Line_Helper.fillFields
+    1 SOQL   0 DML  FLOW AfterCreateLine :: Get_Line_Passport_RecordType_Id
+    1 SOQL   0 DML  APEX dmt_passport_trigger AfterInsert :: DMT_Passport_TriggerHelper.processPassportIntegrationPayload  <== via FLOW AfterCreateLine.Create_Passport
+    0 SOQL   1 DML  FLOW AfterCreateLine :: Create_Passport
+    1 SOQL   0 DML  APEX dmt_line_trigger BeforeUpdate :: DMT_Line_Helper.updateLastModifiedByHuman  <== via FLOW AfterCreateLine.UpdateParentLineId
+    4 SOQL   0 DML  APEX dmt_line_trigger AfterUpdate :: DMT_Line_Helper.createConsolidatedLinesAfterUpdate  <== via FLOW AfterCreateLine.UpdateParentLineId
+    2 SOQL   0 DML  APEX dmt_line_trigger AfterUpdate :: DMT_Line_Helper.closeFather  <== via FLOW AfterCreateLine.UpdateParentLineId
+    1 SOQL   0 DML  APEX dmt_line_trigger AfterUpdate :: DMT_Line_Helper.syncCustomAssociationName  <== via FLOW AfterCreateLine.UpdateParentLineId
+    1 SOQL   1 DML  FLOW AfterCreateLine :: UpdateParentLineId
+    1 SOQL   0 DML  FLOW AfterCreateLine :: Get_custom_association_by_products
+    0 SOQL   1 DML  FLOW AfterCreateLine :: Create_Custom_associations
+    0 SOQL   1 DML  FLOW AfterCreateLine :: Create_multiholder_clients
+    1 SOQL   0 DML  FLOW AfterCreateLine :: Get_Coverage_Client_Team
+    0 SOQL   1 DML  FLOW AfterCreateLine :: Create_Team_Members
+    2 SOQL   0 DML  APEX DMT_AssignParticipantsByUO.assignParticipants  ::   <== via FLOW AfterCreateLine.Assign_Participants_By_UO
+
+===== S18_insert_20_treasury.log | SOQL 7 | DML 3
+    0 SOQL   1 DML  APEX execute_anonymous_apex  :: 
+    1 SOQL   0 DML  FLOW BeforeCreateLine :: Get_Approver_By_Global_Banker
+    1 SOQL   0 DML  APEX dmt_line_trigger BeforeInsert :: DMT_Line_Helper.fillFields
+    1 SOQL   0 DML  FLOW AfterCreateLine :: Get_Line_Passport_RecordType_Id
+    1 SOQL   0 DML  APEX dmt_passport_trigger AfterInsert :: DMT_Passport_TriggerHelper.processPassportIntegrationPayload  <== via FLOW AfterCreateLine.Create_Passport
+    0 SOQL   1 DML  FLOW AfterCreateLine :: Create_Passport
+    1 SOQL   0 DML  FLOW AfterCreateLine :: Get_Coverage_Client_Team
+    0 SOQL   1 DML  FLOW AfterCreateLine :: Create_Team_Members
+    2 SOQL   0 DML  APEX DMT_AssignParticipantsByUO.assignParticipants  ::   <== via FLOW AfterCreateLine.Assign_Participants_By_UO
+

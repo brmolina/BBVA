@@ -1,5 +1,9 @@
 public without sharing class DMT_ViewController {
 
+    // CIBGLOBALD-5255 - data requirement keys: declared by renderers (DMT_DataRequirementRenderer), loaded by loadDataForComponents
+    public static final String DATA_SECTOR_HEAD_APPROVAL_TASK = 'SECTOR_HEAD_APPROVAL_TASK';
+    public static final String DATA_OPERATIONAL_RESTRICTIONS_MX = 'OPERATIONAL_RESTRICTIONS_MX'; // CIBGLOBALD-5255
+
     // Clase envoltorio para los ítems seleccionados (mover al principio)
     public class ItemWrapper {
         public String type { get; set; }
@@ -27,6 +31,7 @@ public without sharing class DMT_ViewController {
         public Date maturityDate;
         public String comments;
         public String commitment;
+        public String currencyDisposal; 
 
         // --- NEW: General Fields ---
         public String useOfProceeds;
@@ -160,6 +165,14 @@ public without sharing class DMT_ViewController {
         public Opportunity opportunity = new Opportunity();
         public Account clientAccount = new Account();
         public DMT_Opportunity_Client__c oppClient = new DMT_Opportunity_Client__c();
+        // Changes been made for CIBGLOBALD-5245: Provide the selected Opportunity client rows to the table renderer.
+        public List<DMT_Opportunity_Client__c> selectedOpportunityClients = new List<DMT_Opportunity_Client__c>();
+        // Changes been made for CIBGLOBALD-5245: Provide the resolved Account names to the table renderer.
+        public Map<String, String> selectedOpportunityClientNames = new Map<String, String>();
+        // Changes been made for CIBGLOBALD-5245: Provide HPG client identification data for the subtitle below each client name.
+        public Map<String, DMT_HPG_GlobalPosition.Data> selectedOpportunityClientPositions = new Map<String, DMT_HPG_GlobalPosition.Data>();
+        // Changes been made for CIBGLOBALD-5245: Pass the Main Borrower customer code to the clients table.
+        public String selectedOpportunityMainBorrowerCustomerId;
         public List<OpportunityProduct> oppProducts = new List<OpportunityProduct>();
 
         public List<DMT_X_Sell__c> xSellOpp = new List<DMT_X_Sell__c>();
@@ -204,7 +217,6 @@ public without sharing class DMT_ViewController {
         public String oppEntity;
         public String oppEntific;
         public String oppBookingGeography;
-        public String oppBookingEFAN;
 
         // Plain relationship read (data.line.Custom_Association__r.g_customer_id__c) - not callout-sourced.
         public String mainHolderCustomerId;
@@ -248,6 +260,11 @@ public without sharing class DMT_ViewController {
         // (managed package - whether this is a live callout or reads already-synced CSTK data isn't
         // confirmed from source alone).
         public ToolkitDataWrapper toolkitData = new ToolkitDataWrapper();
+        // CIBGLOBALD-5255 - loaded by loadDataForComponents only when an active renderer declares it (DMT_DataRequirementRenderer);
+        // loadedDataRequirements holds the keys already loaded (a renderer whose key is missing throws instead of rendering without it)
+        public Task sectorHeadApprovalTask;
+        public List<DMT_OperationalRestrictionsTRSR__mdt> operationalRestrictionsMX; // CIBGLOBALD-5255
+        public Set<String> loadedDataRequirements = new Set<String>();
     }
 
     public class MainHolderProductsWrapper {
@@ -264,6 +281,132 @@ public without sharing class DMT_ViewController {
     public DMT_ViewController() {
 
     }
+
+    // Changes been made for CIBGLOBALD-5245: Load the selected Opportunity clients and their Account names into the shared wrapper.
+    private static void populateSelectedOpportunityClients(LineDataWrapper data) {
+        if (data == null || data.opportunity == null || data.opportunity.Id == null) {
+            return;
+        }
+
+        // Changes been made for CIBGLOBALD-5245: Load every client selected on this Opportunity.
+        data.selectedOpportunityClients = DMT_View_Selector.getSelectedOpportunityClients(data.opportunity.Id);
+        // Changes been made for CIBGLOBALD-5245: Include selected participants that have no Opportunity Client detail record.
+        mergeSelectedOpportunityParticipants(data);
+        Set<String> customerIds = new Set<String>();
+        for (DMT_Opportunity_Client__c client : data.selectedOpportunityClients) {
+            if (String.isNotBlank(client.Alpha_Code_Client__c)) {
+                customerIds.add(client.Alpha_Code_Client__c);
+            }
+            if (String.isNotBlank(client.g_customer_id__c)) {
+                customerIds.add(client.g_customer_id__c);
+            }
+        }
+        // Changes been made for CIBGLOBALD-5245: Resolve selected client names in one bulk selector call.
+        data.selectedOpportunityClientNames.putAll(DMT_View_Selector.getOpportunityClientNamesByCustomerId(customerIds));
+        // Changes been made for CIBGLOBALD-5245: Load HPG identification data for every selected client, including clients with a local Account name.
+        Set<String> missingPositionCodes = new Set<String>(customerIds);
+        if (!missingPositionCodes.isEmpty() && data.opportunity.AccountId != null) {
+            Date searchDate = Date.valueOf(DMT_HPG_Utils.lastDate());
+            String page = '1';
+            Set<String> visitedPages = new Set<String>();
+            while (String.isNotBlank(page) && !missingPositionCodes.isEmpty()) {
+                if (!visitedPages.add(page)) {
+                    throw new DMT_CustomException('Repeated HPG pagination key while retrieving selected client positions.');
+                }
+                DMT_HPG_GlobalPosition.Wrapper response = DMT_HPG_MainTableCustomController.fetchClientDataFromService(
+                    data.opportunity.AccountId, page, '5000', new List<String>{}, searchDate, 'Y/N', null
+                );
+                if (response == null || response.success != true) {
+                    throw new DMT_CustomException('Unable to retrieve selected client positions from HPG: '
+                        + (response == null ? 'Empty response' : response.errorMessage));
+                }
+                if (response.data != null) {
+                    for (DMT_HPG_GlobalPosition.Data client : response.data) {
+                        if (missingPositionCodes.contains(client.customerId)) {
+                            data.selectedOpportunityClientPositions.put(client.customerId, client);
+                            if (String.isNotBlank(client.customerName)) {
+                                data.selectedOpportunityClientNames.put(client.customerId, client.customerName);
+                            }
+                            missingPositionCodes.remove(client.customerId);
+                        }
+                    }
+                }
+                // Changes been made for CIBGLOBALD-5245: Read the next pagination key from the wrapper's links object.
+                page = response.pagination?.links?.next;
+            }
+        }
+        if (!missingPositionCodes.isEmpty()) {
+            System.debug(LoggingLevel.WARN, 'CIBGLOBALD-5245: Selected client positions unavailable for ' + missingPositionCodes);
+        }
+    }
+
+    // Changes been made for CIBGLOBALD-5245: Keep participant merging private and test it through the public data-loading flow.
+    private static void mergeSelectedOpportunityParticipants(LineDataWrapper data) {
+        Set<String> selectedCodes = new Set<String>();
+        if (data.opportunity.Custom_Associations__r != null) {
+            for (Custom_Association_Opportunity__c association : data.opportunity.Custom_Associations__r) {
+                if (String.isBlank(data.selectedOpportunityMainBorrowerCustomerId)) {
+                    data.selectedOpportunityMainBorrowerCustomerId = association.g_customer_id__c;
+                }
+                for (DMT_Custom_Association_ClientOpportunity__c participant : association.DMT_Client_Associations_Opportunities__r) {
+                    if (String.isNotBlank(participant.DMT_g_customer_id__c)) {
+                        selectedCodes.add(participant.DMT_g_customer_id__c);
+                        // Changes been made for CIBGLOBALD-5245: Keep the linked Account name even when its customer code differs.
+                        if (String.isNotBlank(participant.DMT_Client__r?.Name)) {
+                            data.selectedOpportunityClientNames.put(participant.DMT_g_customer_id__c, participant.DMT_Client__r.Name);
+                        }
+                    }
+                }
+            }
+        }
+
+        Account opportunityAccount = data.opportunity.Account;
+        // Changes been made for CIBGLOBALD-5245: Resolve Record Type metadata only when the Account type does not identify a subsidiary.
+        if (opportunityAccount != null) {
+            Boolean isSubsidiary = opportunityAccount.DES_Client_Type__c == 'Subsidiary';
+            if (!isSubsidiary && opportunityAccount.RecordTypeId != null) {
+                Id prospectSubsidiaryId = Schema.SObjectType.Account.getRecordTypeInfosByDeveloperName()
+                    .get('Prospect_Subsidiary')?.getRecordTypeId();
+                isSubsidiary = opportunityAccount.RecordTypeId == prospectSubsidiaryId;
+            }
+            if (isSubsidiary) {
+                data.selectedOpportunityMainBorrowerCustomerId = opportunityAccount.g_customer_id__c;
+            }
+        }
+
+        // Changes been made for CIBGLOBALD-5245: Preserve standalone client rows without building an unused detail map.
+        if (selectedCodes.isEmpty()) {
+            return;
+        }
+
+        Map<String, DMT_Opportunity_Client__c> detailsByCustomerId = new Map<String, DMT_Opportunity_Client__c>();
+        for (DMT_Opportunity_Client__c client : data.selectedOpportunityClients) {
+            if (String.isNotBlank(client.Alpha_Code_Client__c) && selectedCodes.contains(client.Alpha_Code_Client__c)) {
+                detailsByCustomerId.put(client.Alpha_Code_Client__c, client);
+            }
+            if (String.isNotBlank(client.g_customer_id__c) && selectedCodes.contains(client.g_customer_id__c)) {
+                detailsByCustomerId.put(client.g_customer_id__c, client);
+            }
+        }
+
+        List<String> sortedCodes = new List<String>(selectedCodes);
+        sortedCodes.sort();
+        data.selectedOpportunityClients = new List<DMT_Opportunity_Client__c>();
+        for (String customerCode : sortedCodes) {
+            DMT_Opportunity_Client__c client = detailsByCustomerId.get(customerCode);
+            if (client == null) {
+                client = new DMT_Opportunity_Client__c(
+                    Alpha_Code_Client__c = customerCode,
+                    g_customer_id__c = customerCode,
+                    Counterpart__c = null,
+                    g_upd_lmscl_internal_ratg_type__c = null,
+                    External_Rating__c = null
+                );
+            }
+            data.selectedOpportunityClients.add(client);
+        }
+    }
+
     @AuraEnabled(cacheable=false)
     public static List<Map<String, Object>> getFeatures(String id) {
         List<Map<String, Object>> featuresList = new List<Map<String, Object>>();
@@ -284,7 +427,9 @@ public without sharing class DMT_ViewController {
             }
         } catch (QueryException e) {
             System.debug('No se encontró un registro de Passport__c con el ID proporcionado: '+ id);
-            System.enqueueJob(new DMT_LogExceptionQueueable(e.getMessage(),e.getStackTraceString(),e.getLineNumber(),e.getTypeName(),'DMT_ViewController','getFeatures','DMT',''));
+            // Changes been made for CIBGLOBALD-4965 - Defer missing-Passport logging during version creation without dropping the log.
+            DMT_AsyncOrchestrator.enqueue(new DMT_LogExceptionPayload(e.getMessage(),e.getStackTraceString(),e.getLineNumber(),e.getTypeName(),'DMT_ViewController','getFeatures','DMT',''));
+            DMT_AsyncOrchestrator.flush();
         }
         return featuresList;
     }
@@ -517,6 +662,13 @@ public without sharing class DMT_ViewController {
     }
 
     public static LineDataWrapper loadRelatedData(String recordId, String type) {
+        // Changes been made for CIBGLOBALD-4965 - Preserve the regular view behavior while allowing snapshots to skip the history callout.
+        return loadRelatedData(recordId, type, true);
+    }
+
+    // Changes been made for CIBGLOBALD-4965 - Do not fetch version history while preparing a new version snapshot.
+    @TestVisible
+    private static LineDataWrapper loadRelatedData(String recordId, String type, Boolean includeClosedWonVersions) {
         System.debug('loadRelatedData called with recordId: ' + recordId + ' and type: ' + type);
         LineDataWrapper data = new LineDataWrapper();
         data.riskLineToCurrencyProvisionMap = new Map<Id, DMT_Currency_Provision__c>();
@@ -647,6 +799,8 @@ public without sharing class DMT_ViewController {
                 // Load child Opportunity's full data to expose the Opportunity Client component in Sanction version views
                 try {
                     data.opportunity = DMT_View_Selector.getOpportunityWithRelatedData(childOpp.Id, 'DMT_Opportunity');
+                    // Changes been made for CIBGLOBALD-5245: Populate the clients table data for the child Opportunity view.
+                    populateSelectedOpportunityClients(data);
                     if (data.opportunity != null && !data.opportunity.DMT_MDE_Opportunities_Clients__r.isEmpty()) {
                         data.oppClient = data.opportunity.DMT_MDE_Opportunities_Clients__r[0];
                     }
@@ -688,6 +842,7 @@ public without sharing class DMT_ViewController {
                             oppProduct.greenActivityFilter = oppItem.DMT_Sustainability_deal_value_criteria__c;
                             oppProduct.sustainablePercentage = oppItem.DMT_PER_Sustainability_Percentage__c != null ? String.valueOf(oppItem.DMT_PER_Sustainability_Percentage__c) : '';
                             oppProduct.sustainabilityBonusEligible = oppItem.DMT_Sustainability_bonus_eligible__c;
+                            oppProduct.currencyDisposal = oppItem.DMT_Currency_Disposal__c;
                             data.oppProducts.add(oppProduct);
                         }
                         System.debug(LoggingLevel.DEBUG,
@@ -701,7 +856,8 @@ public without sharing class DMT_ViewController {
                 }
             }
 
-                if (data.line?.Status__c == 'Closed' && data.line?.Closed__c == 'Won'){
+                // Changes been made for CIBGLOBALD-4965 - Avoid a history callout before the snapshot creation callout.
+                if (includeClosedWonVersions && data.line?.Status__c == 'Closed' && data.line?.Closed__c == 'Won'){
                 data.closedWonVersions = getCloseWonVersions(data.line.Line_Id__c);
                 }
 
@@ -716,6 +872,8 @@ public without sharing class DMT_ViewController {
             System.debug('recordId  '+ recordId);
             data.objectApiName = 'Opportunity';
             data.opportunity = DMT_View_Selector.getOpportunityWithRelatedData(recordId, recordTypeDeveloperName);
+            // Changes been made for CIBGLOBALD-5245: Populate the clients table data for the current Opportunity view.
+            populateSelectedOpportunityClients(data);
             data.oppAccountParentName = DMT_Utils.getComparisonAccountName(data.opportunity.AccountId);
             // Pre-fetch client group name once here to avoid SOQL-in-renderer (CIBGLOBALD-3485)
             if (data.opportunity.AccountId != null) {
@@ -893,21 +1051,6 @@ public without sharing class DMT_ViewController {
                         data.oppBookingGeography = '';
                     }
 
-                    String efanVal = data.opportunity.DMT_Booking_EFAN__c;
-                    if (!String.isBlank(efanVal)) {
-                        if (taxH007Map.containsKey(efanVal)) {
-                            data.oppBookingEFAN = taxH007Map.get(efanVal);
-                        } else if (efanVal == 'ES0182-IT-MENA') {
-                            data.oppBookingEFAN = 'BBVA SA - Italy (MENA)';
-                        } else if (efanVal == 'ES0182-US-Latam') {
-                            data.oppBookingEFAN = 'BBVA SA - US (Latam)';
-                        } else {
-                            data.oppBookingEFAN = efanVal;
-                        }
-                    } else {
-                        data.oppBookingEFAN = '';
-                    }
-
                     for(OpportunityLineItem oppItem : data.opportunity.OpportunityLineItems){
                         OpportunityProduct oppProduct = new OpportunityProduct();
 
@@ -919,6 +1062,7 @@ public without sharing class DMT_ViewController {
                         oppProduct.maturityDate = oppItem.gf_maturity_date__c;
                         oppProduct.useOfProceeds = oppItem.loan_purpose_desc__c;
                         oppProduct.comments = oppItem.DMT_TXT_Comentarios__c;
+                        oppProduct.currencyDisposal = oppItem.DMT_Currency_Disposal__c;
 
                         //Amortization
                         oppProduct.amortizationType = oppItem.gf_amortization_type__c;
@@ -1314,7 +1458,8 @@ public without sharing class DMT_ViewController {
     }
 
     public static String loadVersionSnapshot(String lineId, String type, String items) {
-            String rawResult = loadComponentsForView(lineId, type, items, '', null);
+            // Changes been made for CIBGLOBALD-4965 - Render snapshot HTML without querying the existing Closed Won version history.
+            String rawResult = loadComponentsForViewInternal(lineId, type, items, '', null, false);
         return rawResult;
     }
 
@@ -1419,12 +1564,18 @@ public without sharing class DMT_ViewController {
 
     @AuraEnabled(cacheable=false)
     public static string loadComponentsForView(String recordOrLineId, String viewType, String selectedItems, String productId, String itemsImg){
+        // Changes been made for CIBGLOBALD-4965 - Keep the existing interactive view behavior unchanged.
+        return loadComponentsForViewInternal(recordOrLineId, viewType, selectedItems, productId, itemsImg, true);
+    }
+
+    // Changes been made for CIBGLOBALD-4965 - Share rendering while controlling whether Closed Won history is fetched.
+    private static String loadComponentsForViewInternal(String recordOrLineId, String viewType, String selectedItems, String productId, String itemsImg, Boolean includeClosedWonVersions){
         System.debug('loadComponentsForView selectedItems: '+selectedItems);
         try{
             List<ItemWrapper> itemsList =(List<ItemWrapper>) JSON.deserialize(selectedItems, List<ItemWrapper>.class);
             itemsList = filterActiveComponents(itemsList, viewType);
             String renderedHtmlData = '';
-            LineDataWrapper data = loadRelatedData(recordOrLineId, viewType);
+            LineDataWrapper data = loadRelatedData(recordOrLineId, viewType, includeClosedWonVersions);
             if(itemsImg != null && !String.isEmpty(itemsImg)){
                 List<ItemImgB64> b64Img = (List<ItemImgB64> ) JSON.deserialize(itemsImg, List<ItemImgB64>.class);
                 data.itemImgBase64 = b64Img;
@@ -1439,6 +1590,12 @@ public without sharing class DMT_ViewController {
                     }
                 }
             }
+            // CIBGLOBALD-5255 - load once the data the active renderers of this view declare, before rendering
+            Set<String> componentNames = new Set<String>();
+            for (ItemWrapper item : itemsList) {
+                componentNames.add(item.component);
+            }
+            loadDataForComponents(data, componentNames);
             for (ItemWrapper item : itemsList) {
                 System.debug('Rendering html component: ' + item.component);
                 String componentHtml = generateHtmlForComponent(item.component, item.textValue, data);
@@ -1469,6 +1626,32 @@ public without sharing class DMT_ViewController {
             resultMap.put('HTML', '');
             resultMap.put('error', '<div class="error-message">An unexpected error has occurred. ' + e.getMessage() + '</div>');
             return JSON.serialize(resultMap);
+        }
+    }
+
+    /**
+     * CIBGLOBALD-5255 - Loads, once per view, the data the active renderers of these components declare
+     * (DMT_RendererFactory.getDataRequirements -> DMT_DataRequirementRenderer), so renderHtml only reads the wrapper.
+     * DATA_SECTOR_HEAD_APPROVAL_TASK: latest completed approval Task of the client's sector head approver group
+     * (DMT_View_Selector.getLatestCompletedApprovalTaskForGroup), for DMT_NBC_OppClientRenderer_GTB / _GTB_Local / _IBF.
+     * DATA_OPERATIONAL_RESTRICTIONS_MX: active MX operational restrictions in display order
+     * (DMT_View_Selector.getOperationalRestrictionsOrdered), for DMT_TreasuryProductsRenderer_MX.
+     * Every loaded key is added to data.loadedDataRequirements.
+     */
+    @TestVisible
+    private static void loadDataForComponents(LineDataWrapper data, Set<String> componentNames) {
+        Set<String> requirements = DMT_RendererFactory.getDataRequirements(componentNames, data);
+        if (requirements.contains(DATA_SECTOR_HEAD_APPROVAL_TASK) && !data.loadedDataRequirements.contains(DATA_SECTOR_HEAD_APPROVAL_TASK)) {
+            String groupDeveloperName = DMT_FormattingUtils.checkNull(data.oppClient?.DMT_Sector_Head_LKP__r?.DMT_Group__c).trim();
+            if (String.isNotBlank(groupDeveloperName) && data.opportunity?.Id != null) {
+                data.sectorHeadApprovalTask = DMT_View_Selector.getLatestCompletedApprovalTaskForGroup(data.opportunity.Id, groupDeveloperName);
+            }
+            data.loadedDataRequirements.add(DATA_SECTOR_HEAD_APPROVAL_TASK);
+        }
+        // CIBGLOBALD-5255 - MX operational restrictions (custom metadata) for the Treasury MX Products renderer
+        if (requirements.contains(DATA_OPERATIONAL_RESTRICTIONS_MX) && !data.loadedDataRequirements.contains(DATA_OPERATIONAL_RESTRICTIONS_MX)) {
+            data.operationalRestrictionsMX = DMT_View_Selector.getOperationalRestrictionsOrdered('MX');
+            data.loadedDataRequirements.add(DATA_OPERATIONAL_RESTRICTIONS_MX);
         }
     }
 

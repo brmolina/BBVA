@@ -1393,6 +1393,8 @@
         <apexClass>XSellTriggerHelper</apexClass>
         <enabled>true</enabled>
     </classAccesses>
+    <!-- CIBGLOBALD-5255 -->
+    <classAccesses><apexClass>DMT_DataRequirementRenderer</apexClass><enabled>true</enabled></classAccesses>
     <customMetadataTypeAccesses>
         <enabled>true</enabled>
         <name>DES_User_Roles__mdt</name>

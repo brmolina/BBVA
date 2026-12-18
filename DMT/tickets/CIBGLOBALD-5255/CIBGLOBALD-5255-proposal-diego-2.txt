@@ -1,0 +1,7 @@
+Dos puntos más, también a tu criterio, sobre el update de Case (unas 34 SOQL por update):
+
+13. DMT_CreateTeamMemberCase se ejecuta dos veces en cada update de Case (desde el Case After Trigger Flow), con las mismas 6 queries: 12 SOQL por update de Case. Lo arreglo dentro de la clase (cache en la transacción), sin tocar el flow de Case. Ahorra 6 SOQL por update de Case; es lo que llevó DMT_Case_Steps_Controller_Test a 101 en las validaciones de deploy.
+Go / No go:
+
+14. SER_Case_TRIGGER gasta 6 SOQL en cada update de Case (3 de ellas sobre User, más RecordType, DMT_Line__c y PermissionSetAssignment). Propongo cachearlas en la transacción. No es componente DMT, así que necesitaría aprobación de ANS; con estas mediciones creo que el ticket de ANS se justifica solo.
+Go / No go:
