@@ -25,7 +25,7 @@ export const columsLine = [
                 fieldName: "Name"
             },
             hasAccess: {
-                fieldName: "hasAccessLine"
+                fieldName: "canNavigateToLine"
             },
             tooltip: {
                 fieldName: "Name"
@@ -44,7 +44,7 @@ export const columsLine = [
         fieldName: "NameURLLine"
     },
     {
-        label: "Product",
+        label: "Line Type",
         sortable: "true",
         cellAttributes: {
             style: "max-width:50px"

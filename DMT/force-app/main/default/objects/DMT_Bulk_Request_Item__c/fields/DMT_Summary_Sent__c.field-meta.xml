@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<CustomField xmlns="http://soap.sforce.com/2006/04/metadata">
+    <!-- CIBGLOBALD-4872 -->
+    <fullName>DMT_Summary_Sent__c</fullName>
+    <defaultValue>false</defaultValue>
+    <description>CIBGLOBALD-4872 - True once the report email of the run has been sent (set on every item of the run).</description>
+    <label>Summary Sent</label>
+    <trackTrending>false</trackTrending>
+    <type>Checkbox</type>
+</CustomField>

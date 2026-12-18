@@ -1,0 +1,13 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<CustomField xmlns="http://soap.sforce.com/2006/04/metadata">
+    <!-- CIBGLOBALD-4872 -->
+    <fullName>DMT_Original_Status__c</fullName>
+    <description>CIBGLOBALD-4872 - Status of the record when the user started the run; a failed record is restored to it.</description>
+    <externalId>false</externalId>
+    <label>Original Status</label>
+    <length>40</length>
+    <required>false</required>
+    <trackTrending>false</trackTrending>
+    <type>Text</type>
+    <unique>false</unique>
+</CustomField>

@@ -8,6 +8,14 @@
     text-align: center;
 }
 
+/* CIBGLOBALD-4872 - Enhancement to existing process: positioned box of the spinner; without it the spinner overlay
+   covered the modal's whole column (modal width, full page height) and the loading text */
+.loading-spinner {
+    position: relative;
+    width: 100%;
+    height: 3rem;
+}
+
 .loading-copy {
     max-width: 28rem;
 }

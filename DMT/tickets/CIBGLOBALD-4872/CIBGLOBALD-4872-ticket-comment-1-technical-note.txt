@@ -1,0 +1,35 @@
+CIBGLOBALD-4872 - Nota técnica
+
+Qué se ha hecho
+- Deal Management, pestaña Treasury - Settlement & Other Lines: nueva acción Request en Multi-actions. Envía a Approval las Lines en Draft seleccionadas (Draft, Proposal, Approval), refresca el Passport y abre el primer Case de aprobación.
+- Save and Request en el modal de edición masiva (Modify y Renew and Modify): guarda los cambios y lanza el mismo Request.
+- Un modal de progreso muestra cada Line con su resultado, el paso y el motivo. El nombre de la Line abre su registro en otra pestaña. Si se cierra antes de terminar, se pide confirmación; el proceso sigue en segundo plano.
+- Al terminar se envía un email con el mismo resumen, con enlace a cada Line.
+- Una Line que falla vuelve a su estado original (Draft) y el resumen indica el paso (Passport, Case...) y el mensaje del servicio.
+- Mejoras en el proceso existente: los botones de Multi-actions están deshabilitados hasta seleccionar una Line (texto de ayuda al pasar el ratón); en el modal de edición masiva el spinner queda dentro del modal y mientras se muestra no se puede cerrar ni pulsar ningún botón, y Save queda deshabilitado si no hay líneas que modificar; un Risk Line Term que no está en días enteros ya no rompe el guardado de todas las Lines, solo falla la suya con un mensaje de validación.
+
+Componentes
+- DMT_BulkRequestController (Apex class): startRequest, saveAndRequest y getRequestStatus.
+- DMT_BulkRequestService (Apex class): proceso por Line, restauración del estado, Case de aprobación y email de resumen.
+- DMT_BulkRequestChunkJob (Apex class): Queueable encadenado, CHUNK_SIZE = 50 Lines por transacción; al acabar comprueba el fin del proceso a los 2, 3, 4... minutos (máximo 10); sin actividad durante TIMEOUT_HOURS = 2 las Lines sin terminar acaban como Timeout.
+- DMT_Bulk_Request_Item__c (custom object): un registro por Line y ejecución; los usuarios solo lo leen.
+- DMT_Bulk_Request_Item_Cleanup (Flow): borra los registros un día después de enviar el email. En PRO hay que activarlo tras el despliegue si no se despliega activo.
+- DMT_Case_Steps_Controller (Apex class): orden de features de aprobación en getApprovalFeaturesInRequestOrder, compartido con processFirstBusinessApprovalFeature.
+- DMT_Passport_Handler, DMT_Passport_Helper, DMT_PassportPayload (Apex class): el refresco del Passport de un Request masivo abre el Case o informa del error con el mensaje del servicio (serviceResponse).
+- DMT_AsyncCalloutPayload (Apex interface), DMT_AsyncQueueJob, DMT_AsyncBatchJob: los payloads con callout se ejecutan uno por transacción en su propio DMT_AsyncQueueJob (evita el error de callout después de DML).
+- DMT_Line_Helper (Apex class): validateTermGroup, término no válido en días enteros.
+- dmt_bulk_request_progress (LWC): modal de progreso.
+- dmtLinesManagementContent (LWC): acción Request, Save and Request, botones deshabilitados sin selección, evento refreshlines tras cada acción.
+- dmt_modify_modal (LWC): botón Save and Request, spinner y bloqueo de botones.
+- Custom labels dmt_cl_BulkRequest_* y dmt_cl_LinesBulkAction_SelectLine; DMT_BulkRequest_Selector (Apex class).
+- Permission sets ConsultationIT, DMT_Access, DMT_CommercialActivity, DMT_ReadOnly: acceso a DMT_BulkRequestController y lectura de DMT_Bulk_Request_Item__c.
+- Test classes: DMT_BulkRequestService_Test, DMT_BulkRequestController_Test, DMT_BulkRequest_Selector_Test, DMT_AsyncBatchJobTest, DMT_Line_Helper_test, DMT_Passport_Handler_test, DMT_IntegrationEventProcessor_Test, DMT_SnapshotEvaluationVersionsTest.
+
+Cómo probar
+1. Deal Management de un cliente con Lines de Treasury en Draft, pestaña Treasury - Settlement & Other Lines.
+2. Multi-actions: Request. Sin selección el botón está deshabilitado; seleccionar varias Lines en Draft y pulsar Request.
+3. El modal de progreso muestra cada Line: Done con el Case de aprobación abierto, o Failed con el paso y el motivo, y la Line vuelve a Draft.
+4. Pulsar Close antes de terminar: aparece el aviso; Cancel vuelve al modal.
+5. Revisar el email de resumen y los enlaces de cada Line.
+6. Multi-actions: Modify, cambiar un importe y pulsar Save and Request: el cambio se guarda y sigue el mismo Request con su modal.
+7. Renew and Modify sobre una Line cerrada Won, Save and Request: la Line renovada se envía a Approval.

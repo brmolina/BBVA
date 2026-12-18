@@ -1,6 +1,6 @@
 /**
  * @description Tests of DMT_BulkImportController. CIBGLOBALD-4851: preview queries, status context and value rules,
- * Process, job state and Update Line Status.
+ * Process, job state and Update Line Status. CIBGLOBALD-5228: Process without a load, active owner IDs.
  */
 @isTest
 public class DMT_BulkImportController_Test {
@@ -104,11 +104,16 @@ public class DMT_BulkImportController_Test {
 
     @isTest
     static void testGetExistingTermsForLinesReturnsMatches() {
-        DMT_Line__c line = DMT_UTIL.createLineRecord(null, new Map<Schema.SObjectField, Object>{
-            DMT_Line__c.Name          => 'Parent Line for Terms',
-            DMT_Line__c.Line_Id__c    => 'CTRLTEST011',
-            DMT_Line__c.DMT_Origin__c => 'BulkImport'
-        });
+        Account testAccount = DMT_UTIL.createAccount();
+        DMT_Line__c line = DMT_UTIL.createLineRecord(
+            testAccount.Id,
+            new Map<Schema.SObjectField, Object>{
+                DMT_Line__c.Name => 'Parent Line for Terms',
+                DMT_Line__c.Line_Id__c => 'CTRLTEST011',
+                DMT_Line__c.DMT_Origin__c => 'BulkImport'
+            }
+        );
+
         insert new List<DMT_Risk_Line_Term__c>{
             DMT_UTIL.buildRiskLineTerm(new Map<Schema.SObjectField, Object>{
                 DMT_Risk_Line_Term__c.DMT_Line__c => line.Id, DMT_Risk_Line_Term__c.DMT_RiskLineTermId__c => 'CTRLTEST011-T01'
@@ -164,15 +169,21 @@ public class DMT_BulkImportController_Test {
 
     @isTest
     static void testQueryCreatedTermsReturnsMatches() {
-        DMT_Line__c line = DMT_UTIL.createLineRecord(null, new Map<Schema.SObjectField, Object>{
-            DMT_Line__c.Name          => 'Parent Line for Term Query',
-            DMT_Line__c.Line_Id__c    => 'CTRLTEST013',
-            DMT_Line__c.DMT_Origin__c => 'BulkImport'
-        });
-        DMT_UTIL.createRiskLineTermRecord(new Map<Schema.SObjectField, Object>{
-            DMT_Risk_Line_Term__c.DMT_Line__c           => line.Id,
-            DMT_Risk_Line_Term__c.DMT_RiskLineTermId__c => 'CTRLTEST013-T01'
-        });
+        Account testAccount = DMT_UTIL.createAccount();
+        DMT_Line__c line = DMT_UTIL.createLineRecord(
+            testAccount.Id,
+            new Map<Schema.SObjectField, Object>{
+                DMT_Line__c.Name => 'Parent Line for Term Query',
+                DMT_Line__c.Line_Id__c => 'CTRLTEST013',
+                DMT_Line__c.DMT_Origin__c => 'BulkImport'
+            }
+        );
+        DMT_UTIL.createRiskLineTermRecord(
+            new Map<Schema.SObjectField, Object>{
+                DMT_Risk_Line_Term__c.DMT_Line__c => line.Id,
+                DMT_Risk_Line_Term__c.DMT_RiskLineTermId__c => 'CTRLTEST013-T01'
+            }
+        );
 
         List<DMT_Risk_Line_Term__c> result = DMT_BulkImportController.queryCreatedTerms(
             new List<String>{ 'CTRLTEST013-T01' }
@@ -269,5 +280,42 @@ public class DMT_BulkImportController_Test {
             thrown = true;
         }
         Assert.isTrue(thrown, 'An empty list of lines should be rejected');
+    }
+
+    // CIBGLOBALD-5228 - Process without a load is rejected before a batch starts
+    @isTest
+    static void testProcessImportRejectsEmptyLoad() {
+        Boolean thrown = false;
+        Test.startTest();
+            try {
+                DMT_BulkImportController.processImport('', 'job-ctrl-022', 'TreasurySettlement');
+            } catch (AuraHandledException e) {
+                thrown = true;
+            }
+        Test.stopTest();
+        Assert.isTrue(thrown, 'An empty load should be rejected');
+        Assert.areEqual(0, [SELECT COUNT() FROM AsyncApexJob WHERE ApexClass.Name = 'DMT_BulkImportBatch' WITH SYSTEM_MODE], 'No batch is started');
+    }
+
+    // CIBGLOBALD-5228 - only the owner IDs of active users come back (the preview warns about the others)
+    @isTest
+    static void testGetActiveUserIdsReturnsOnlyActiveUsers() {
+        Id profileId = [SELECT Id FROM Profile WHERE Name = 'Standard User' WITH SYSTEM_MODE LIMIT 1].Id;
+        insert as system new List<User>{
+            DMT_UTIL.buildUser(profileId, new Map<Schema.SObjectField, Object>{
+                User.LastName => 'activeowner5228', User.Alias => 'act5228', User.ID_User__c => 'TSTA5228', User.IsActive => true
+            }),
+            DMT_UTIL.buildUser(profileId, new Map<Schema.SObjectField, Object>{
+                User.LastName => 'inactiveowner5228', User.Alias => 'ina5228', User.ID_User__c => 'TSTI5228', User.IsActive => false
+            })
+        };
+
+        Test.startTest();
+            List<String> active = DMT_BulkImportController.getActiveUserIds(new List<String>{ ' TSTA5228 ', 'TSTI5228', 'NOTAUSER', '', null });
+            List<String> none = DMT_BulkImportController.getActiveUserIds(null);
+        Test.stopTest();
+
+        Assert.areEqual(new List<String>{ 'TSTA5228' }, active, 'Only the active user is returned');
+        Assert.isTrue(none.isEmpty(), 'No owner IDs, no users');
     }
 }

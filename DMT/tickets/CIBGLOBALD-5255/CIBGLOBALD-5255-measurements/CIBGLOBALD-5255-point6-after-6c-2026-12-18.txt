@@ -1,0 +1,11 @@
+CIBGLOBALD-5255 point 6 - after 6c (Treasury MX restrictions loaded by DMT_ViewController, deploy 0AfgN000003qDp4SAE), DEV, 2026-12-18, same scripts as the baseline, rolled back, 2 runs stable.
+S1 q=54 len=10142 hash=bce4516360521c7e   (baseline 55)
+S2 q=53 len=413   hash=63caad88714856bd   (baseline 53)
+S3 q=53 len=416   hash=ebf62d5960e84bf4   (baseline 53)
+S4 q=64 len=7737  hash=360b9b0f7caa989a   (baseline 64)
+S5 q=64 len=406   hash=f626cfeb80bc2e1c   (baseline 64)
+S6 q=22 len=1345  hash=a3d7e79bed7d6b17   (baseline 22)
+Every HTML hash identical to the baseline. The +4 environment drift seen after 6a+6b is gone, so the numbers compare directly with the baseline.
+Point 6 result: S1 -1 (renderer group query removed, Task query moved to DMT_ViewController.loadDataForComponents), S2-S6 unchanged.
+6c moves the MX restrictions query (custom metadata, which does not count toward the SOQL limit) from DMT_TreasuryProductsRenderer_MX.renderHtml to DMT_ViewController.loadDataForComponents: S6 unchanged as expected, HTML identical.
+Post-deploy tests 707gN000010KGzZ: 215/225, the 10 failures are the pre-existing ones (2 DMT_ViewController_Test, 8 DMT_OpportunityTriggerHandler_Test).

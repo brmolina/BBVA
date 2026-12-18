@@ -1170,6 +1170,34 @@ public without sharing class DMT_Case_Steps_Controller {
         }
         if (!existingApprovalPhaseCases.isEmpty()) return;
 
+        // CIBGLOBALD-4872 - the feature selection moved to getApprovalFeaturesInRequestOrder (shared with the bulk Request)
+        List<DMT_CaseFeatureWrapper> orderedFeatures = getApprovalFeaturesInRequestOrder(wrapper);
+        DMT_CaseFeatureWrapper first = orderedFeatures.isEmpty() ? null : orderedFeatures[0];
+        if (first == null) return;
+
+        List<Map<String, Object>> taskListCopy = first.taskList;
+        if (!taskListCopy.isEmpty()) taskListCopy.remove(0);
+
+        System.enqueueJob(new StartCaseQueueable(
+            first.externalLineid, first.approverId, first.taskId,
+            JSON.serialize(taskListCopy), first.featureId, first.featureName, '', first.passportSanction
+        ));
+    }
+
+    /**
+     * @description CIBGLOBALD-4872 - Approval-phase features of a saved Passport in the order a first request takes
+     *              them: Business features by orderNumber, then Risk features by orderNumber. The feature type comes
+     *              from the approver of the first task (DMT_Passport_Handler.getFeatureTypeByApproverType). Moved out
+     *              of processFirstBusinessApprovalFeature, which takes the first element; also used by the bulk
+     *              Request (DMT_BulkRequestService).
+     * @param wrapper Parsed DMT_Passport_Save__c.
+     * @return Business features first, then Risk features; empty when there is none.
+     **/
+    public static List<DMT_CaseFeatureWrapper> getApprovalFeaturesInRequestOrder(DMT_PassportLineWrapper wrapper) {
+        // CIBGLOBALD-4872 - result list (replaces businessPending): Business features, then riskPending appended at the end
+        List<DMT_CaseFeatureWrapper> ordered = new List<DMT_CaseFeatureWrapper>();
+        if (wrapper?.data?.features == null) return ordered; // CIBGLOBALD-4872
+
         List<String> approversIdList = new List<String>();
         for (DMT_PassportLineWrapper.feature f : wrapper.data.features) {
             if (f.passportSanction == 'approval' && f.tasks != null && !f.tasks.isEmpty()
@@ -1181,8 +1209,7 @@ public without sharing class DMT_Case_Steps_Controller {
             DMT_Passport_Handler.getFeatureTypeByApproverType(approversIdList)
         );
 
-        // CAMBIO: ya no filtramos solo Business aquí; recogemos ambos tipos y decidimos después,
-        // igual que hace processStartNextCaseApproval
+        // Both types are collected and decided afterwards, as processStartNextCaseApproval does
         List<DMT_CaseFeatureWrapper> pending = new List<DMT_CaseFeatureWrapper>();
         for (DMT_PassportLineWrapper.feature f : wrapper.data.features) {
             if (f.passportSanction != 'approval' || f.tasks == null || f.tasks.isEmpty()) continue;
@@ -1202,6 +1229,7 @@ public without sharing class DMT_Case_Steps_Controller {
             cw.taskId = f.tasks[0].id;
             cw.approverId = approverId;
             cw.featureType = featureType;
+            cw.autoWorkflowRequest = f.autoWorkflowRequest; // CIBGLOBALD-4872 - the bulk Request skips features the auto-workflow starts
 
             Object untyped = JSON.deserializeUntyped(JSON.serialize(f.tasks));
             List<Map<String, Object>> taskListAsMaps = new List<Map<String, Object>>();
@@ -1214,31 +1242,22 @@ public without sharing class DMT_Case_Steps_Controller {
             pending.add(cw);
         }
 
-        if (pending.isEmpty()) return;
+        if (pending.isEmpty()) return ordered; // CIBGLOBALD-4872
         pending.sort();
 
-        // CAMBIO: separar por tipo y priorizar Business, igual que processStartNextCaseApproval
-        List<DMT_CaseFeatureWrapper> businessPending = new List<DMT_CaseFeatureWrapper>();
+        // Split by type and give Business priority, as processStartNextCaseApproval does
+        // CIBGLOBALD-4872 - businessPending removed: Business features go straight into ordered
         List<DMT_CaseFeatureWrapper> riskPending = new List<DMT_CaseFeatureWrapper>();
         for (DMT_CaseFeatureWrapper cw : pending) {
             if (cw.featureType == 'Business') {
-                businessPending.add(cw);
+                ordered.add(cw); // CIBGLOBALD-4872
             } else if (cw.featureType == 'Risk') {
                 riskPending.add(cw);
             }
         }
-
-        DMT_CaseFeatureWrapper first = !businessPending.isEmpty() ? businessPending[0]
-            : (!riskPending.isEmpty() ? riskPending[0] : null);
-        if (first == null) return;
-
-        List<Map<String, Object>> taskListCopy = first.taskList;
-        if (!taskListCopy.isEmpty()) taskListCopy.remove(0);
-
-        System.enqueueJob(new StartCaseQueueable(
-            first.externalLineid, first.approverId, first.taskId,
-            JSON.serialize(taskListCopy), first.featureId, first.featureName, '', first.passportSanction
-        ));
+        // CIBGLOBALD-4872 - returns Business then Risk; taking the first one and enqueuing StartCaseQueueable moved back to processFirstBusinessApprovalFeature
+        ordered.addAll(riskPending);
+        return ordered;
     }
 
     public class StartFirstBusinessApprovalQueueable implements Queueable {

@@ -1908,7 +1908,11 @@ public with sharing class DMT_Line_Helper{
             }
 
             // Validar cada grupo de tipo de riesgo de forma independiente
+            String lineGeography = line.Booking_Geography__c != null ? line.Booking_Geography__c.trim().toUpperCase() : '';
             for (String riskType : termsByRiskType.keySet()) {
+                if (riskType == DMT_Constants.RSK_SINGULAR && (lineGeography == 'CO' || lineGeography == 'PE')) {
+                    continue;
+                }
                 List<DMT_Risk_Line_Term__c> terms = termsByRiskType.get(riskType);
                 String errorMsg = validateTermGroup(terms, riskType);
                 if (errorMsg != null) {
@@ -1919,13 +1923,19 @@ public with sharing class DMT_Line_Helper{
         }
     }
 
-    private String validateTermGroup(List<DMT_Risk_Line_Term__c> terms, String riskType) {
+    // CIBGLOBALD-5228 - public: DMT_BulkImportBatch.termContinuityError checks the terms of a line before the save that changes its status
+    public String validateTermGroup(List<DMT_Risk_Line_Term__c> terms, String riskType) {
+        // Garantiza que los tramos se evalúan en orden ascendente de Init Term, independientemente
+        // del orden en el que la consulta SOQL los haya devuelto (que no tenía ORDER BY).
+        sortTermsByInit(terms);
+
         // Regla 4: Comprobar combinaciones duplicadas de inicio+fin
         Set<String> seenCombinations = new Set<String>();
         for (DMT_Risk_Line_Term__c term : terms) {
             String combo = term.DMT_Init_Term__c + '_' + term.DMT_End_Term__c;
             if (seenCombinations.contains(combo)) {
-                return 'Tipo de riesgo ' + riskType + ': tramo duplicado con Init Term = ' + term.DMT_Init_Term__c + ' y End Term = ' + term.DMT_End_Term__c + '.';
+                return String.format(System.Label.dmt_cl_TermGroup_DuplicateSegment,
+                    new List<Object>{ riskType, term.DMT_Init_Term__c, term.DMT_End_Term__c });
             }
             seenCombinations.add(combo);
         }
@@ -1933,14 +1943,14 @@ public with sharing class DMT_Line_Helper{
         // Regla 1: El primer tramo debe tener inicio y fin poblados
         DMT_Risk_Line_Term__c firstTerm = terms[0];
         if (String.isBlank(firstTerm.DMT_Init_Term__c) || String.isBlank(firstTerm.DMT_End_Term__c)) {
-            return 'Tipo de riesgo ' + riskType + ': el primer tramo debe tener Init Term y End Term poblados.';
+            return String.format(System.Label.dmt_cl_TermGroup_FirstSegmentRequired, new List<Object>{ riskType });
         }
 
         // Validar continuidad y solapamientos recorriendo los tramos en el orden de la tabla
         for (Integer i = 0; i < terms.size(); i++) {
             DMT_Risk_Line_Term__c current = terms[i];
             if (String.isBlank(current.DMT_Init_Term__c) || String.isBlank(current.DMT_End_Term__c)) {
-                return 'Tipo de riesgo ' + riskType + ': algún intervalo del tramo está vacío.';
+                return String.format(System.Label.dmt_cl_TermGroup_EmptySegment, new List<Object>{ riskType });
             }
             Integer currentInit = parseTermDays(current.DMT_Init_Term__c); // CIBGLOBALD-4872
             Integer currentEnd = parseTermDays(current.DMT_End_Term__c); // CIBGLOBALD-4872
@@ -1951,14 +1961,15 @@ public with sharing class DMT_Line_Helper{
 
             // Validación básica: el fin debe ser mayor que el inicio
             if (currentEnd <= currentInit) {
-                return 'Tipo de riesgo ' + riskType + ': el tramo con Init Term = ' + current.DMT_Init_Term__c + ' tiene End Term (' + current.DMT_End_Term__c + ') no mayor que Init Term.';
+                return String.format(System.Label.dmt_cl_TermGroup_EndNotGreaterThanInit,
+                    new List<Object>{ riskType, current.DMT_Init_Term__c, current.DMT_End_Term__c });
             }
 
             // Regla 5: Comprobar solapamientos parciales con el resto de tramos
             for (Integer j = i + 1; j < terms.size(); j++) {
                 DMT_Risk_Line_Term__c other = terms[j];
                 if (String.isBlank(other.DMT_Init_Term__c) || String.isBlank(other.DMT_End_Term__c)) {
-                    return 'Tipo de riesgo ' + riskType + ': algún intervalo del tramo está vacío.';
+                    return String.format(System.Label.dmt_cl_TermGroup_EmptySegment, new List<Object>{ riskType });
                 }
                 Integer otherInit = parseTermDays(other.DMT_Init_Term__c); // CIBGLOBALD-4872
                 Integer otherEnd = parseTermDays(other.DMT_End_Term__c); // CIBGLOBALD-4872
@@ -1969,7 +1980,8 @@ public with sharing class DMT_Line_Helper{
 
                 // Dos intervalos se solapan si uno empieza antes de que termine el otro
                 if (currentInit < otherEnd && otherInit < currentEnd && currentEnd != otherInit) {
-                    return 'Tipo de riesgo ' + riskType + ': solapamiento parcial detectado entre tramo [' + current.DMT_Init_Term__c + '-' + current.DMT_End_Term__c + '] y tramo [' + other.DMT_Init_Term__c + '-' + other.DMT_End_Term__c + '].';
+                    return String.format(System.Label.dmt_cl_TermGroup_Overlap,
+                        new List<Object>{ riskType, current.DMT_Init_Term__c, current.DMT_End_Term__c, other.DMT_Init_Term__c, other.DMT_End_Term__c });
                 }
             }
 
@@ -1978,7 +1990,8 @@ public with sharing class DMT_Line_Helper{
                 DMT_Risk_Line_Term__c previous = terms[i - 1];
 
                 if (current.DMT_Init_Term__c != previous.DMT_End_Term__c) {
-                    return 'Tipo de riesgo ' + riskType + ': hueco o discontinuidad detectada. El tramo [' + current.DMT_Init_Term__c + '-' + current.DMT_End_Term__c + '] no comienza donde termina el tramo anterior [' + previous.DMT_Init_Term__c + '-' + previous.DMT_End_Term__c + '].';
+                    return String.format(System.Label.dmt_cl_TermGroup_GapOrDiscontinuity,
+                        new List<Object>{ riskType, current.DMT_Init_Term__c, current.DMT_End_Term__c, previous.DMT_Init_Term__c, previous.DMT_End_Term__c });
                 }
             }
         }
@@ -2004,10 +2017,37 @@ public with sharing class DMT_Line_Helper{
     }
 
     /**
+     * Ordena los tramos ascendentemente por su Init Term numérico (en días), para que la
+     * validación de continuidad/solapamiento no dependa del orden en que la consulta SOQL
+     * devuelva los registros. Los tramos con Init Term no numérico o vacío se dejan al final
+     * (su propio error de formato se reportará igualmente en validateTermGroup).
+     */
+    private static void sortTermsByInit(List<DMT_Risk_Line_Term__c> terms) {
+        final Integer UNPARSEABLE_SORT_VALUE = 2147483647;
+        for (Integer i = 1; i < terms.size(); i++) {
+            DMT_Risk_Line_Term__c current = terms[i];
+            Integer currentVal = parseTermDays(current.DMT_Init_Term__c);
+            Integer currentSortVal = currentVal != null ? currentVal : UNPARSEABLE_SORT_VALUE;
+            Integer j = i - 1;
+            while (j >= 0) {
+                Integer prevVal = parseTermDays(terms[j].DMT_Init_Term__c);
+                Integer prevSortVal = prevVal != null ? prevVal : UNPARSEABLE_SORT_VALUE;
+                if (prevSortVal <= currentSortVal) {
+                    break;
+                }
+                terms[j + 1] = terms[j];
+                j--;
+            }
+            terms[j + 1] = current;
+        }
+    }
+
+    /**
      * CIBGLOBALD-4872 - Enhancement fix to existing process: validation message for a term that is not whole days.
      */
     private static String invalidTermFormatMessage(String riskType, DMT_Risk_Line_Term__c term) {
-        return 'Risk type ' + riskType + ': the term [' + term.DMT_Init_Term__c + '-' + term.DMT_End_Term__c + '] is not in a valid format (whole days).';
+        return String.format(System.Label.dmt_cl_TermGroup_InvalidFormat,
+            new List<Object>{ riskType, term.DMT_Init_Term__c, term.DMT_End_Term__c });
     }
 
     /**

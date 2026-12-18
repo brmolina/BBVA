@@ -1,0 +1,374 @@
+<template>
+    <!-- Bulk Import screen. CIBGLOBALD-4851: Treasury Lines, products tables, Validation / Status Change column, Add OU. -->
+    <div class="bulk-import-container slds-p-around_medium">
+
+        <!-- Access check -->
+        <template lwc:if={hasAccess}>
+
+        <!-- STEP 1: LINES -->
+        <div class="slds-card slds-m-bottom_medium">
+            <div class="slds-card__header slds-grid slds-grid_align-spread">
+                <h2 class="slds-card__header-title">
+                    <span class="step-badge">1</span>
+                    Lines
+                </h2>
+                <!-- Update Line Status: moves the Draft lines of this import to the status informed in the file -->
+                <template lwc:if={showUpdateLineStatus}>
+                    <div class="slds-grid slds-grid_vertical-align-center">
+                        <lightning-helptext content="Updates the Draft lines of this import to the status informed in the file. Use it once lines and products are loaded."
+                                          class="slds-m-right_xx-small">
+                        </lightning-helptext>
+                        <template lwc:if={updateLineStatusBlockedMessage}>
+                            <lightning-helptext icon-name="utility:warning" flexibility="auto" content={updateLineStatusBlockedMessage}
+                                              class="slds-m-right_x-small">
+                            </lightning-helptext>
+                        </template>
+                        <lightning-button label="Update Line Status"
+                                         variant="brand-outline"
+                                         icon-name="utility:refresh"
+                                         disabled={updateLineStatusDisabled}
+                                         onclick={updateLineStatus}>
+                        </lightning-button>
+                    </div>
+                </template>
+            </div>
+            <!-- the whole Lines section takes a dropped file (drop zone and table) -->
+            <div class="slds-card__body slds-card__body_inner"
+                 ondragover={handleDragOver}
+                 ondragleave={handleDragLeave}
+                 ondrop={handleLinesFileDrop}>
+
+                <!-- Line type selector -->
+                <div class="slds-m-bottom_small">
+                    <lightning-combobox
+                        label="Line Type"
+                        value={selectedRecordType}
+                        options={lineTypeOptions}
+                        disabled={lineTypeLocked}
+                        field-level-help={lineTypeHelp}
+                        onchange={handleLineTypeChange}>
+                    </lightning-combobox>
+                </div>
+
+                <!-- Lines drop zone — always visible; compact once rows are loaded -->
+                <div class={linesDropZoneClass}>
+                    <lightning-icon icon-name="utility:upload" size="small" class="slds-m-bottom_xx-small"></lightning-icon>
+                    <p class="slds-text-body_small">{linesDropZoneText}</p>
+                    <lightning-button label="Browse" variant="neutral" size="small" disabled={isBusy}
+                                     onclick={openLinesFilePicker}
+                                     class="slds-m-top_xx-small">
+                    </lightning-button>
+                    <input type="file" accept=".csv,.xlsx,.xls"
+                           class="hidden-file-input"
+                           data-section="lines"
+                           onchange={handleFileInputChange} />
+                </div>
+
+                <!-- Table area (shown once rows exist) -->
+                <template lwc:if={linesHasFile}>
+
+                    <!-- Validation errors -->
+                    <template lwc:if={linesHasValidationErrors}>
+                        <div class="error-box slds-m-bottom_small">
+                            <p class="slds-text-color_error slds-text-title_caps slds-m-bottom_xx-small">
+                                Validation errors — fix the file and re-upload
+                            </p>
+                            <template for:each={linesValidationErrors} for:item="err">
+                                <p key={err.key} class="slds-text-body_small slds-text-color_error">{err.message}</p>
+                            </template>
+                        </div>
+                    </template>
+
+                    <!-- Preview table — persists after batch; Status column updates in-place -->
+                    <template lwc:if={linesShowPreview}>
+                        <template lwc:if={hasLinesEnrichedStats}>
+                            <div class="enriched-stats slds-m-bottom_x-small">
+                                <!-- after Process: what the load did -->
+                                <template lwc:if={linesIsDone}>
+                                    <span class="status-badge-new slds-m-right_xx-small">{linesResultStats.createdCount} Created</span>
+                                    <span class="status-badge-update slds-m-right_xx-small">{linesResultStats.updatedCount} Updated</span>
+                                    <span class="status-badge-nochange slds-m-right_xx-small">{linesResultStats.noChangeCount} No Changes</span>
+                                    <span class="status-badge-delete">{linesResultStats.failedCount} Failed</span>
+                                </template>
+                                <template lwc:else>
+                                    <span class="status-badge-new slds-m-right_xx-small">{linesEnrichedStats.newCount} New</span>
+                                    <span class="status-badge-update slds-m-right_xx-small">{linesEnrichedStats.updateCount} Will Update</span>
+                                    <span class="status-badge-nochange">{linesEnrichedStats.noChangeCount} No Changes</span>
+                                </template>
+                            </div>
+                        </template>
+                        <div class="preview-table-wrapper slds-m-bottom_small">
+                            <lightning-datatable
+                                key-field="__previewKey"
+                                data={linesPreviewRows}
+                                columns={linesPreviewColumns}
+                                onrowaction={handleLineRowAction}
+                                hide-checkbox-column
+                                suppress-bottom-bar>
+                            </lightning-datatable>
+                        </div>
+                        <p class="slds-text-body_small slds-text-color_weak">{linesPreviewLabel}</p>
+                    </template>
+
+                    <!-- Submit + Start Over row -->
+                    <template lwc:if={linesShowSubmit}>
+                        <div class="submit-row slds-m-top_medium">
+                            <!-- Process: saves the lines and replaces their products (one batch) -->
+                            <lightning-button label="Process"
+                                             variant="brand"
+                                             disabled={processDisabled}
+                                             onclick={processImport}>
+                            </lightning-button>
+                            <template lwc:if={hasAnyData}>
+                                <lightning-button label="Start Over"
+                                                 variant="destructive-text"
+                                                 disabled={isBusy}
+                                                 onclick={resetAll}>
+                                </lightning-button>
+                            </template>
+                        </div>
+                    </template>
+
+                    <!-- Batch results shown inline — table above keeps its Status column -->
+                    <template lwc:if={linesIsDone}>
+                        <div class="results-summary slds-m-top_small slds-m-bottom_small">
+                            <span class="slds-badge slds-badge_lightest success-badge slds-m-right_x-small">
+                                {linesSuccessCount} Submitted
+                            </span>
+                            <span class="slds-badge slds-badge_lightest error-badge">
+                                {linesErrorCount} Failed
+                            </span>
+                            <!-- progress of the status move in the background -->
+                            <template lwc:if={statusProgressText}>
+                                <span class="slds-m-left_small slds-text-body_small slds-text-color_weak">{statusProgressText}</span>
+                            </template>
+                            <template lwc:if={linesHasResultErrors}>
+                                <lightning-button label="Download Error Log"
+                                                 variant="neutral"
+                                                 icon-name="utility:download"
+                                                 class="slds-m-left_small"
+                                                 onclick={downloadLinesErrorLog}>
+                                </lightning-button>
+                            </template>
+                        </div>
+
+                        <template lwc:if={linesHasResultErrors}>
+                            <div class="result-errors-table-wrapper slds-m-top_small">
+                                <table class="slds-table slds-table_cell-buffer slds-table_bordered">
+                                    <thead>
+                                        <tr>
+                                            <th scope="col"><div class="slds-truncate">Row</div></th>
+                                            <th scope="col"><div class="slds-truncate">Line Id</div></th>
+                                            <th scope="col"><div class="slds-truncate">Name</div></th>
+                                            <th scope="col"><div class="slds-truncate">Error</div></th>
+                                        </tr>
+                                    </thead>
+                                    <tbody>
+                                        <template for:each={linesResultErrors} for:item="err">
+                                            <tr key={err.row}>
+                                                <td>{err.row}</td>
+                                                <td>{err.id}</td>
+                                                <td>{err.label}</td>
+                                                <td class="slds-text-color_error">{err.message}</td>
+                                            </tr>
+                                        </template>
+                                    </tbody>
+                                </table>
+                            </div>
+                            <div class="slds-m-top_small">
+                                <p class="slds-text-body_small slds-text-color_weak slds-m-bottom_x-small">
+                                    Fix the errors above, then drop the corrected file here to retry only the failed rows.
+                                </p>
+                                <div class={linesRetryDropZoneClass}
+                                     ondragover={handleRetryDragOver}
+                                     ondragleave={handleRetryDragLeave}
+                                     ondrop={handleRetryFileDrop}>
+                                    <lightning-icon icon-name="utility:refresh" size="small" class="slds-m-bottom_xx-small"></lightning-icon>
+                                    <p class="slds-text-body_small">Drop fixed file to retry failed rows</p>
+                                    <lightning-button label="Browse" variant="neutral" size="small" disabled={isBusy}
+                                                     onclick={openRetryFilePicker}
+                                                     class="slds-m-top_xx-small">
+                                    </lightning-button>
+                                    <input type="file" accept=".csv,.xlsx,.xls"
+                                           class="hidden-file-input"
+                                           data-section="lines-retry"
+                                           onchange={handleRetryFileInputChange} />
+                                </div>
+                            </div>
+                        </template>
+                    </template>
+                </template>
+
+                <!-- Add OU: Read/Write participants of one OU (and each line's owner) on the lines of this load -->
+                <template lwc:if={showAddOu}>
+                    <div class="slds-grid slds-grid_vertical-align-end slds-m-top_small">
+                        <!-- OU search: from 2 characters, up to 10 OUs with their Read/Write users -->
+                        <div class="ou-search slds-m-right_x-small">
+                            <lightning-input label="OU code"
+                                             value={ouCode}
+                                             disabled={ouLocked}
+                                             autocomplete="off"
+                                             onchange={handleOuChange}
+                                             onfocus={handleOuFocus}
+                                             onblur={handleOuBlur}
+                                             onkeydown={handleOuKeyDown}>
+                            </lightning-input>
+                            <template lwc:if={showOuOptions}>
+                                <div class="slds-dropdown slds-dropdown_left slds-dropdown_length-10">
+                                    <ul class="slds-listbox slds-listbox_vertical" role="listbox" aria-label="OU codes">
+                                        <template for:each={ouOptions} for:item="option">
+                                            <li key={option.code} role="presentation" class="slds-listbox__item">
+                                                <div class="slds-media slds-listbox__option slds-listbox__option_plain slds-media_small"
+                                                     role="option" data-code={option.code} onmousedown={handleOuPick}>
+                                                    <span class="slds-media__body slds-grid slds-grid_align-spread">
+                                                        <span>{option.code}</span>
+                                                        <span class="slds-text-color_weak slds-m-left_small">{option.users}</span>
+                                                    </span>
+                                                </div>
+                                            </li>
+                                        </template>
+                                        <template lwc:if={ouOptionsEmpty}>
+                                            <li role="presentation" class="slds-listbox__item">
+                                                <div class="slds-listbox__option slds-listbox__option_plain slds-text-color_weak" role="option">
+                                                    No OU with active Read/Write users contains this code
+                                                </div>
+                                            </li>
+                                        </template>
+                                    </ul>
+                                </div>
+                            </template>
+                        </div>
+                        <lightning-helptext content="Adds the active users of this OU with a DMT Read/Write role, and each line's owner, as participants with Edit and Approval Edit on every line of this load that exists in Salesforce (failed rows are skipped). One OU per load."
+                                            class="slds-m-right_x-small">
+                        </lightning-helptext>
+                        <lightning-button label="Add OU"
+                                          variant="brand-outline"
+                                          icon-name="utility:adduser"
+                                          disabled={addOuDisabled}
+                                          onclick={addOu}>
+                        </lightning-button>
+                        <!-- result of Add OU -->
+                        <template lwc:if={ouResultText}>
+                            <span class={ouResultClass}>{ouResultText}</span>
+                        </template>
+                    </div>
+                </template>
+
+                <!-- Progress -->
+                <template lwc:if={linesIsProcessing}>
+                    <div class="slds-m-top_small">
+                        <lightning-progress-bar value={linesProgress} size="large"></lightning-progress-bar>
+                        <p class="slds-text-body_small slds-m-top_xx-small">
+                            Processing {linesProcessed} of {linesTotal} records&hellip;
+                        </p>
+                    </div>
+                </template>
+
+            </div>
+        </div>
+
+        <!-- STEP 2: PRODUCTS -->
+        <!-- child tables of the loaded lines: Risk Line Terms, and Line Product Items for Treasury lines.
+             File rows are New; the Salesforce records of a line with rows in the file are Will Be Deleted, the others Kept. -->
+        <div class={childCardClass}>
+            <div class="slds-card__header slds-grid">
+                <h2 class="slds-card__header-title">
+                    <span class="step-badge">2</span>
+                    Products
+                </h2>
+            </div>
+            <div class="slds-card__body slds-card__body_inner">
+
+                <template lwc:if={childrenDisabled}>
+                    <p class="slds-text-color_weak">
+                        Load the lines file above. The products of those lines will appear here.
+                    </p>
+                </template>
+
+                <template lwc:if={childrenEnabled}>
+                    <template for:each={childSections} for:item="section">
+                        <!-- the whole section takes a dropped file (drop zone and table) -->
+                        <div key={section.key} class="slds-m-bottom_large"
+                             data-zone={section.key}
+                             ondragover={handleChildDragOver}
+                             ondragleave={handleChildDragLeave}
+                             ondrop={handleChildFileDrop}>
+                            <h3 class="slds-text-heading_small slds-m-bottom_x-small">{section.label}</h3>
+
+                            <div class={section.dropZoneClass}>
+                                <lightning-icon icon-name="utility:upload" size="small" class="slds-m-bottom_xx-small"></lightning-icon>
+                                <p class="slds-text-body_small">{section.dropZoneText}</p>
+                                <lightning-button label="Browse" variant="neutral" size="small" disabled={isBusy}
+                                                 data-zone={section.key}
+                                                 onclick={openChildFilePicker}
+                                                 class="slds-m-top_xx-small">
+                                </lightning-button>
+                                <input type="file" accept=".csv,.xlsx,.xls"
+                                       class="hidden-file-input"
+                                       data-zone={section.key}
+                                       onchange={handleChildFileInputChange} />
+                            </div>
+
+                            <template lwc:if={section.hasErrors}>
+                                <div class="error-box slds-m-top_x-small">
+                                    <template for:each={section.errors} for:item="err">
+                                        <p key={err.key} class="slds-text-body_small slds-text-color_error">{err.message}</p>
+                                    </template>
+                                </div>
+                            </template>
+
+                            <template lwc:if={section.hasRows}>
+                                <div class="enriched-stats slds-m-top_x-small slds-m-bottom_x-small">
+                                    <!-- after Process: what the load did -->
+                                    <template lwc:if={section.showResult}>
+                                        <span class="status-badge-new slds-m-right_xx-small">{section.createdCount} Created</span>
+                                        <span class="status-badge-delete slds-m-right_xx-small">{section.deletedCount} Deleted</span>
+                                        <span class="status-badge-nochange">{section.keptCount} Kept</span>
+                                    </template>
+                                    <template lwc:else>
+                                        <span class="status-badge-new slds-m-right_xx-small">{section.newCount} New</span>
+                                        <span class="status-badge-delete slds-m-right_xx-small">{section.deleteCount} Will Be Deleted</span>
+                                        <span class="status-badge-nochange">{section.keptCount} Kept</span>
+                                    </template>
+                                </div>
+                                <div class="preview-table-wrapper">
+                                    <lightning-datatable
+                                        key-field="__key"
+                                        data={section.rows}
+                                        columns={section.columns}
+                                        data-zone={section.key}
+                                        onrowaction={handleChildRowAction}
+                                        hide-checkbox-column
+                                        suppress-bottom-bar>
+                                    </lightning-datatable>
+                                </div>
+                            </template>
+                            <template lwc:else>
+                                <p class="slds-text-body_small slds-text-color_weak slds-m-top_x-small">
+                                    No {section.label} in Salesforce for these lines and no file loaded.
+                                </p>
+                            </template>
+                        </div>
+                    </template>
+                </template>
+            </div>
+        </div>
+
+        </template>
+        <template lwc:else>
+            <div class="slds-notify slds-notify_alert slds-alert_error" role="alert">
+                <lightning-icon icon-name="utility:lock" size="x-small" class="slds-m-right_x-small"></lightning-icon>
+                You don't have permission to use this feature. Contact your administrator to request the DMT Line God permission.
+            </div>
+        </template>
+
+        <!-- removed row: message with Undo, closes after 5 seconds -->
+        <template lwc:if={undoNotice}>
+            <div class="undo-bar slds-theme_inverse" role="status">
+                <span class="slds-m-right_medium">{undoNotice.message}</span>
+                <lightning-button label="Undo" variant="inverse" onclick={handleUndo}></lightning-button>
+            </div>
+        </template>
+
+    </div>
+</template>

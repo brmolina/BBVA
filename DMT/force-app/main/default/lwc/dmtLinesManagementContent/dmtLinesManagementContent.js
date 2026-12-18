@@ -6,10 +6,15 @@ import consumptionReassign from "@salesforce/apex/DMT_Utils.consumptionReassign"
 import processLines from "@salesforce/apex/DMT_LinesBulkActionController.processLines";
 import ModifyLinesModal from "c/dmt_modify_modal";
 import getAutoByLineIds from "@salesforce/apex/DMT_LinesBulkActionController.getAutoByLineIds";
+import getEditableLineIds from "@salesforce/apex/DMT_LinesBulkActionController.getEditableLineIds";
 import { ShowToastEvent } from "lightning/platformShowToastEvent";
 import { columsLine } from "./dmtLinesManagementContent_Colums";
 import hasNotApprovalRequired from '@salesforce/customPermission/DMT_Not_Approval_Required';
-import hasGodPermission from '@salesforce/customPermission/DMT_Line_God';
+// CIBGLOBALD-4872 - bulk Request: send the selected Draft lines to Approval and follow the run
+import startRequest from "@salesforce/apex/DMT_BulkRequestController.startRequest";
+import BulkRequestProgress from "c/dmt_bulk_request_progress";
+import BULK_REQUEST_ACTION_LABEL from "@salesforce/label/c.dmt_cl_BulkRequest_Action";
+import BULK_SELECT_LINE_LABEL from "@salesforce/label/c.dmt_cl_LinesBulkAction_SelectLine"; // CIBGLOBALD-4872
 
 // Labels
 import DMT_SelectLineType from "@salesforce/label/c.dmt_cl_SelectLineType_Text";
@@ -33,6 +38,8 @@ const ROLE_READONLYLINES = "DMT_OnlyLines";
 const STATUS_CLOSED = "Closed";
 const CLOSED_WON = "Won";
 const STATUS_DRAFT = "Draft";
+// CIBGLOBALD-4872 - record types the bulk Request accepts (DMT_BulkRequestService)
+const REQUEST_RECORD_TYPES = ["TreasurySettlement", "OtherProducts"];
 const HAS_ACCESS_LINES_FIELD = "hasAccessLine";
 const IS_PARENT_LINES_FIELD = "isParent";
 const CHUNK_SIZE = 100;
@@ -106,10 +113,13 @@ export default class dmtLinesManagementContent extends LightningElement {
   _tableData = [];
   filteredTableData = [];
   _indexedRecords = [];
+  _editableLineIds = new Set();
   hasInitialized = false;
   @api groupId;
   @api clientId;
   @api taxpayer;
+  @api isIfiCustomer = false;
+  @api clientRating;
   userInformation;
 
   connectedCallback() {
@@ -153,6 +163,16 @@ export default class dmtLinesManagementContent extends LightningElement {
   }
   set userInfo(value) {
     this.userInformation = value;
+    this.baseTableColumns = this.buildVisibleColumns();
+    if (
+      this.isReadOnlyLines &&
+      ["renew", "modify"].includes(this.currentBulkAction)
+    ) {
+      this.handleCancelSelection();
+    }
+    if (!this.selectionMode) {
+      this.tableColumns = this.baseTableColumns;
+    }
     this.tryInitializeData();
   }
 
@@ -188,6 +208,7 @@ export default class dmtLinesManagementContent extends LightningElement {
   resetFiltersAndSearch() {
     this.filteredTableData = [];
     this._indexedRecords = [];
+    this._editableLineIds = new Set();
     this._searchIndex = new Map();
     this.searchText = "";
     const nextFilters = {};
@@ -224,6 +245,7 @@ export default class dmtLinesManagementContent extends LightningElement {
     this.isLoading = true;
 
     this.hasInitialized = true;
+    await this.loadEditableLineIds();
     await this.handleUrlActivation();
     this.buildSearchIndex();
     this.applyFilters();
@@ -234,6 +256,13 @@ export default class dmtLinesManagementContent extends LightningElement {
   // =========================================================
   // Role helpers
   // =========================================================
+  get isReadOnlyLines() {
+    const roles = this.userInformation?.DMT_User_Role__c || "";
+    return roles
+      .split(";")
+      .some((role) => role.trim().toLowerCase() === ROLE_READONLYLINES.toLowerCase());
+  }
+
   canBypassPermissions() {
     return (
       this.userInformation?.DMT_User_Role__c?.includes(
@@ -253,11 +282,25 @@ export default class dmtLinesManagementContent extends LightningElement {
         ? this._tableData
         : [];
       if (!tableDataTmp.length) {
+        console.warn("[DEBUG handleUrlActivation] _tableData está vacío");
         resolve();
         return;
       }
 
       const canBypass = this.canBypassPermissions();
+      const userRole = this.userInformation?.DMT_User_Role__c;
+      const isReadOnlyLines = this.isReadOnlyLines;
+
+      console.log(
+        "=== [DEBUG handleUrlActivation] INICIO ===\n" +
+        "1. userInformation completo:\n" + JSON.stringify(this.userInformation, null, 2) + "\n" +
+        "2. Rol del usuario (DMT_User_Role__c): " + userRole + "\n" +
+        "3. Constante buscada (ROLE_READONLYLINES): " + ROLE_READONLYLINES + "\n" +
+        "4. ¿isReadOnlyLines es true?: " + isReadOnlyLines + "\n" +
+        "5. ¿canBypass es true?: " + canBypass + "\n" +
+        "6. Estructura completa de la PRIMERA fila:\n" + JSON.stringify(tableDataTmp[0], null, 2)
+      );
+
       const result = new Array(tableDataTmp.length);
       let index = 0;
 
@@ -268,26 +311,54 @@ export default class dmtLinesManagementContent extends LightningElement {
           const row = tableDataTmp[index];
           const hasAccessLines = row[HAS_ACCESS_LINES_FIELD];
           const isParent = row[IS_PARENT_LINES_FIELD];
-          const noPermisos = !hasAccessLines && !canBypass;
+
+          const isOtherProducts =
+            row.RecordTypeDeveloperName === "OtherProducts";
+
+          const isRestrictedForReadOnlyLines =
+            isReadOnlyLines && isOtherProducts;
+
+          const noPermisos =
+            (!hasAccessLines && !canBypass) || isRestrictedForReadOnlyLines;
+
+          // Imprimimos en texto plano las primeras 5 filas o cualquiera que coincida
+          if (index < 5 || isOtherProducts) {
+            console.log(
+              `[DEBUG Fila ${index}] Id: ${row.Id || row.Line_Id__c} -> ` +
+              JSON.stringify({
+                RecordType: row.RecordType,
+                RecordTypeName: row.RecordTypeName,
+                Product__c: row.Product__c,
+                hasAccessLines,
+                isOtherProducts,
+                isRestrictedForReadOnlyLines,
+                noPermisos_Final: noPermisos
+              }, null, 2)
+            );
+          }
+          const hasBlockingRenewals = row[IS_PARENT_LINES_FIELD];
+
+          const canRenew =
+            !noPermisos &&
+            row.Status__c === STATUS_CLOSED &&
+            row.Closed__c === CLOSED_WON &&
+            !hasBlockingRenewals;
 
           if (noPermisos) {
             result[index] = {
               ...row,
               isDisabled: true,
-              disableRenew: true,
+              disableRenew: !canRenew,
               buttonClass: "notLinkAccess"
             };
           } else {
-            const canRenew =
-              row.Status__c === STATUS_CLOSED &&
-              row.Closed__c === CLOSED_WON &&
-              !isParent;
             result[index] = {
               ...row,
               isDisabled: false,
               disableRenew: !canRenew
             };
           }
+          result[index].canNavigateToLine = !noPermisos;
           index++;
         }
 
@@ -295,6 +366,10 @@ export default class dmtLinesManagementContent extends LightningElement {
           // eslint-disable-next-line @lwc/lwc/no-async-operation
           setTimeout(processChunk, 0);
         } else {
+          console.log(
+            "=== [DEBUG handleUrlActivation] FIN. Primer registro resultante: ===\n" +
+            JSON.stringify(result[0], null, 2)
+          );
           this._tableData = result;
           resolve();
         }
@@ -428,9 +503,17 @@ export default class dmtLinesManagementContent extends LightningElement {
     const counts = this.countByField(rows, def.fieldApi);
     const base = [{ label: NOT_FILTER_LABEL, value: NOT_FILTER_VALUE }];
     const labelMap = this.baseLabelMaps?.[def.key] || {};
-    const mapped = Object.entries(labelMap).map(([value, baseLabel]) => ({
+    // Keep all loaded values available, even when another filter gives them zero matches.
+    const values = new Set(Object.keys(labelMap));
+    this._indexedRecords.forEach((row) => {
+      const value = row?.[def.fieldApi];
+      if (value !== null && value !== undefined && value !== "") {
+        values.add(value);
+      }
+    });
+    const mapped = [...values].map((value) => ({
       value,
-      label: `${baseLabel} (${counts[value] || 0})`
+      label: `${labelMap[value] ?? value} (${counts[value] || 0})`
     }));
     mapped.sort((a, b) => (a.label || "").localeCompare(b.label || ""));
     return [...base, ...mapped];
@@ -478,6 +561,9 @@ export default class dmtLinesManagementContent extends LightningElement {
   // Actions (Open modals)
   // =========================================================
   async handleRenewLine(event) {
+    if (this.isReadOnlyLines) {
+      return;
+    }
     try {
       await RenewLineModal.open({
         size: "small",
@@ -489,12 +575,15 @@ export default class dmtLinesManagementContent extends LightningElement {
   }
 
   async handleNewLine() {
+    console.log('IFIS CUSTOMER ', this.isIfiCustomer);
     try {
       const resultId = await NewLineModal.open({
         size: "small",
         clientId: this.clientId,
         groupId: this.groupId,
         taxPayer: this.taxpayer,
+        isIfiCustomer: this.isIfiCustomer,
+        clientRating: this.clientRating,
       });
       if (resultId) {
         this.dispatchEvent(new CustomEvent('refreshdata', {
@@ -534,6 +623,33 @@ export default class dmtLinesManagementContent extends LightningElement {
 
     } catch (error) {
     }
+  }
+
+  async loadEditableLineIds() {
+    const lineIds = (this._tableData || [])
+      .map((row) => row.Line_Id__c)
+      .filter((lineId) => Boolean(lineId));
+
+    if (!lineIds.length) {
+      this._editableLineIds = new Set();
+      return;
+    }
+
+    try {
+      const editableLineIds = await getEditableLineIds({ lineIds });
+      this._editableLineIds = new Set(editableLineIds || []);
+    } catch (error) {
+      this._editableLineIds = new Set();
+      this.showToast(
+        "Error",
+        error?.body?.message || error?.message || "Unable to load line permissions",
+        "error"
+      );
+    }
+  }
+
+  canSelectLine(row) {
+    return this._editableLineIds.has(row?.Line_Id__c);
   }
 
   // =========================================================
@@ -585,6 +701,14 @@ buildVisibleColumns({ hideRenew = false } = {}) {
     }
 
     return true;
+  }).map((column) => {
+    if (this.isReadOnlyLines && this.isRenewColumn(column)) {
+      return {
+        ...column,
+        typeAttributes: { ...column.typeAttributes, disabled: true }
+      };
+    }
+    return column;
   });
 }
 
@@ -619,7 +743,7 @@ get disableDisconnectAction() {
 }
 
 get disableRenewAction() {
-  return this.currentBulkAction === "renew";
+  return this.isReadOnlyLines || this.currentBulkAction === "renew";
 }
 
 get showModifyAction() {
@@ -627,11 +751,34 @@ get showModifyAction() {
 }
 
 get disableModifyAction() {
-  return this.currentBulkAction === "modify";
+  return this.isReadOnlyLines || this.currentBulkAction === "modify";
+}
+
+// CIBGLOBALD-4872 - Request action of the Multi-actions
+get requestActionLabel() {
+  return BULK_REQUEST_ACTION_LABEL;
+}
+
+get showRequestAction() {
+  return !this.currentBulkAction || this.currentBulkAction === "request";
+}
+
+get disableRequestAction() {
+  return this.isReadOnlyLines || this.currentBulkAction === "request";
+}
+
+// CIBGLOBALD-4872 - Enhancement to existing process: the bulk action buttons stay disabled until a line is selected
+get isBulkActionDisabled() {
+  return !this.selectedRows?.length;
+}
+
+// CIBGLOBALD-4872 - Help text of the disabled bulk action buttons
+get bulkActionHelpText() {
+  return this.isBulkActionDisabled ? BULK_SELECT_LINE_LABEL : "";
 }
 
 get showRenewAndModifyAction() {
-  return this.currentBulkAction === "renew";
+  return !this.isReadOnlyLines && this.currentBulkAction === "renew";
 }
 
 get selectableRows() {
@@ -718,21 +865,23 @@ handleSelection(event) {
   const targetField = fieldName || "bulkSelected";
   const nextValue = value ?? checked ?? false;
 
-  this.filteredTableData = (this.filteredTableData || []).map((row) =>
-    row.Id === context
-      ? {
-          ...row,
-          [targetField]: nextValue
-        }
-      : row
-  );
+  this.filteredTableData = (this.filteredTableData || []).map((row) => {
+    if (row.Id !== context || !row.bulkSelectable) {
+      return row;
+    }
+
+    return {
+      ...row,
+      [targetField]: nextValue
+    };
+  });
 
   this.updateSelectedRows();
 }
 
 updateSelectedRows() {
   this.selectedRows = (this.filteredTableData || []).filter(
-    (row) => row.bulkSelected
+    (row) => row.bulkSelectable && row.bulkSelected
   );
 }
 
@@ -770,11 +919,16 @@ handleUnselectAll() {
 handleAction(event) {
   const action = event.currentTarget?.dataset?.action;
 
+  if (this.isReadOnlyLines && ["renew", "modify"].includes(action)) {
+    return;
+  }
+
   const actionMap = {
     connect: () => this.prepareConnect(),
     disconnect: () => this.prepareDisconnect(),
     renew: () => this.prepareRenew(),
-    modify: () => this.prepareModify()
+    modify: () => this.prepareModify(),
+    request: () => this.prepareRequest() // CIBGLOBALD-4872
   };
 
   const handler = actionMap[action];
@@ -810,23 +964,17 @@ prepareConnect() {
 
   this.filteredTableData = (this._indexedRecords || [])
     .filter((line) => {
-
-      const hasAccessValidation = hasGodPermission
-        ? true
-        : line?.hasAccessLine === true;
-
       return (
         line?.Status__c === STATUS_CLOSED &&
         line?.Closed__c === CLOSED_WON &&
         line?.auto === false &&
-        line?.Product__c === "Line" &&
-        hasAccessValidation
+        line?.Product__c === "Line"
       );
     })
     .map((row) => ({
       ...row,
       bulkSelected: false,
-      bulkSelectable: true
+      bulkSelectable: this.canSelectLine(row)
     }));
 
   this.selectedRows = [];
@@ -843,23 +991,17 @@ prepareDisconnect() {
 
     this.filteredTableData = (this._indexedRecords || [])
       .filter((line) => {
-
-        const hasAccessValidation = hasGodPermission
-          ? true
-          : line?.hasAccessLine === true;
-
         return (
           line?.Status__c === STATUS_CLOSED &&
           line?.Closed__c === CLOSED_WON &&
           line?.auto === true &&
-          line?.Product__c === "Line" &&
-          hasAccessValidation
+          line?.Product__c === "Line"
         );
       })
       .map((row) => ({
         ...row,
         bulkSelected: false,
-        bulkSelectable: true
+        bulkSelectable: this.canSelectLine(row)
       }));
 
     this.selectedRows = [];
@@ -879,7 +1021,7 @@ prepareRenew() {
       .map((row) => ({
         ...row,
         bulkSelected: false,
-        bulkSelectable: true
+        bulkSelectable: this.canSelectLine(row)
       }));
 
     this.selectedRows = [];
@@ -893,20 +1035,27 @@ prepareModify() {
   this.currentBulkAction = "modify";
 
   this.filteredTableData = (this._indexedRecords || [])
-    .filter((line) => {
-      const hasAccessValidation = hasGodPermission
-        ? true
-        : line?.hasAccessLine === true;
-
-      return (
-        line?.Status__c === STATUS_DRAFT &&
-        hasAccessValidation
-      );
-    })
+    .filter((line) => line?.Status__c === STATUS_DRAFT)
     .map((row) => ({
       ...row,
       bulkSelected: false,
-      bulkSelectable: true
+      bulkSelectable: this.canSelectLine(row)
+    }));
+
+  this.selectedRows = [];
+}
+
+// CIBGLOBALD-4872 - Request: Draft Treasury Settlement and Other Products lines
+prepareRequest() {
+  this.enableSelectionColumn();
+  this.currentBulkAction = "request";
+
+  this.filteredTableData = (this._indexedRecords || [])
+    .filter((line) => line?.Status__c === STATUS_DRAFT && REQUEST_RECORD_TYPES.includes(line?.RecordTypeDeveloperName))
+    .map((row) => ({
+      ...row,
+      bulkSelected: false,
+      bulkSelectable: this.canSelectLine(row)
     }));
 
   this.selectedRows = [];
@@ -917,7 +1066,8 @@ get bulkActionLabel() {
     connect: "Connect",
     disconnect: "Disconnect",
     renew: "Renew",
-    modify: "Modify"
+    modify: "Modify",
+    request: BULK_REQUEST_ACTION_LABEL // CIBGLOBALD-4872
   };
 
   return map[this.currentBulkAction] || "Apply";
@@ -934,6 +1084,12 @@ get bulkActionLabel() {
 
       if (this.currentBulkAction === "modify") {
         await this.openModifyModal();
+        return;
+      }
+
+      // CIBGLOBALD-4872 - Request: start the run and follow it in the progress modal
+      if (this.currentBulkAction === "request") {
+        await this.executeRequest();
         return;
       }
 
@@ -958,6 +1114,7 @@ get bulkActionLabel() {
       pubsub.fire("DMT_MarcoGeneral", "LineManagement", {
       action: "REFRESH_DATA"
       });
+      this.dispatchEvent(new CustomEvent("refreshlines")); // CIBGLOBALD-4872
       this.isLoading = false;
       this.selectionMode = false;
       this.currentBulkAction = null;
@@ -990,7 +1147,9 @@ get bulkActionLabel() {
   }
 
 async handleRenew() {
-  const rows = (this.filteredTableData || []).filter((row) => row.bulkSelected);
+  const rows = (this.filteredTableData || []).filter(
+    (row) => row.bulkSelectable && row.bulkSelected
+  );
 
   if (!rows.length) {
     this.showToast(
@@ -1006,7 +1165,9 @@ async handleRenew() {
 }
 
 async handleModify() {
-  const rows = (this.filteredTableData || []).filter((row) => row.bulkSelected);
+  const rows = (this.filteredTableData || []).filter(
+    (row) => row.bulkSelectable && row.bulkSelected
+  );
 
   if (!rows.length) {
     this.showToast(
@@ -1044,6 +1205,15 @@ async openModifyModal() {
       selectedRows: this.selectedRows
     });
 
+    // CIBGLOBALD-4872 - Save and Request: the lines are saved and their bulk Request has started
+    if (result?.action === "savedAndRequested") {
+      // CIBGLOBALD-4872 - the user sees the save succeeded before following the Request in the progress modal
+      this.showToast("Success", "Lines modified successfully. Request started.", "success");
+      this.handleCancelSelection();
+      await this.openRequestProgress(result.runId, result.progressModal); // CIBGLOBALD-4872
+      return;
+    }
+
     if (result === "saved") {
       this.showToast(
         "Success",
@@ -1056,6 +1226,7 @@ async openModifyModal() {
       pubsub.fire("DMT_MarcoGeneral", "LineManagement", {
         action: "REFRESH_DATA"
       });
+      this.dispatchEvent(new CustomEvent("refreshlines")); // CIBGLOBALD-4872
     }
   } catch (error) {
     this.showToast(
@@ -1097,7 +1268,14 @@ async openModifyModal() {
         lineIds: newLineIds
       });
 
-      if (modalResult === "saved") {
+      if (modalResult?.action === "savedAndRequested") {
+        // CIBGLOBALD-4872 - Save and Request after the renew: follow the bulk Request of the new lines; the toast tells
+        // the user the renew and the save succeeded before the progress modal
+        this.showToast("Success", "Lines renewed and modified successfully. Request started.", "success");
+        this.handleCancelSelection();
+        await this.openRequestProgress(modalResult.runId, modalResult.progressModal); // CIBGLOBALD-4872
+        return;
+      } else if (modalResult === "saved") { // CIBGLOBALD-4872
         this.showToast(
           "Success",
           "Lines renewed and modified successfully",
@@ -1116,6 +1294,7 @@ async openModifyModal() {
       pubsub.fire("DMT_MarcoGeneral", "LineManagement", {
         action: "REFRESH_DATA"
       });
+      this.dispatchEvent(new CustomEvent("refreshlines")); // CIBGLOBALD-4872
 
     } catch (error) {
       this.showToast(
@@ -1126,6 +1305,33 @@ async openModifyModal() {
     } finally {
       this.isLoading = false;
     }
+  }
+
+  // CIBGLOBALD-4872 - starts the bulk Request of the selected lines (Salesforce Ids) and opens its progress
+  async executeRequest() {
+    const lineIds = this.selectedRows.map((r) => r.Id).filter((id) => !!id);
+    try {
+      this.isLoading = true;
+      const runId = await startRequest({ recordIds: lineIds });
+      // The progress modal opens before the selection is cleared, so the table redraw happens behind it
+      const progressModal = BulkRequestProgress.open({ size: "medium", runId });
+      this.isLoading = false;
+      this.handleCancelSelection();
+      await this.openRequestProgress(runId, progressModal);
+    } catch (error) {
+      this.isLoading = false;
+      this.showToast("Error", error?.body?.message || error?.message || "Unknown error", "error");
+    }
+  }
+
+  // CIBGLOBALD-4872 - progress of a bulk Request run; the table is refreshed when the modal closes. progressModal: the
+  // progress modal already opened (by dmt_modify_modal after Save and Request, or by executeRequest)
+  async openRequestProgress(runId, progressModal) {
+    await (progressModal || BulkRequestProgress.open({ size: "medium", runId }));
+    pubsub.fire("DMT_MarcoGeneral", "LineManagement", {
+      action: "REFRESH_DATA"
+    });
+    this.dispatchEvent(new CustomEvent("refreshlines")); // CIBGLOBALD-4872
   }
 
   get selectAllHeaderIcon() {

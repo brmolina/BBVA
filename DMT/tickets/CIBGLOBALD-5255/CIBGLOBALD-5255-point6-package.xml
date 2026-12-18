@@ -1,0 +1,22 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<Package xmlns="http://soap.sforce.com/2006/04/metadata">
+    <!-- CIBGLOBALD-5255 point 6 (6a+6b) deploy: same order as CIBGLOBALD-5255-package.xml. -->
+    <types>
+        <members>DMT_DataRequirementRenderer</members>
+        <members>DMT_View_Selector</members>
+        <members>DMT_RendererFactory</members>
+        <members>DMT_ViewController</members>
+        <members>DMT_NBC_OppClientRenderer_IBF</members>
+        <members>DMT_NBC_OppClientRenderer_GTB</members>
+        <members>DMT_NBC_OppClientRenderer_GTB_Local</members>
+        <members>DMT_NBC_ClientRenderer</members>
+        <members>DMT_GTB_Global_ClientRenderer</members>
+        <members>DMT_GTB_Local_ClientRenderer</members>
+        <members>DMT_TreasuryProductsRenderer_MX</members>
+        <members>DMT_ProductsRenderer</members>
+        <members>DMT_RendererDataRequirementsTest</members>
+        <members>DMT_TreasuryProductsRenderer_MXTest</members>
+        <name>ApexClass</name>
+    </types>
+    <version>65.0</version>
+</Package>

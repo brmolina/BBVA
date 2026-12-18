@@ -1,4 +1,9 @@
-public without sharing class DMT_NBC_OppClientRenderer_GTB implements DMT_ViewRenderer, DMT_FieldTrackableRenderer, DMT_MultiObjectFieldTrackableRenderer, DMT_CalloutTrackableRenderer {
+public without sharing class DMT_NBC_OppClientRenderer_GTB implements DMT_ViewRenderer, DMT_FieldTrackableRenderer, DMT_MultiObjectFieldTrackableRenderer, DMT_CalloutTrackableRenderer, DMT_DataRequirementRenderer { // CIBGLOBALD-5255
+
+    private class ValidationApproverData {
+        String approverName;
+        String industryName;
+    }
 
     // ====================================================================================================
     // DATA WRAPPER (centralizes values)
@@ -10,13 +15,10 @@ public without sharing class DMT_NBC_OppClientRenderer_GTB implements DMT_ViewRe
         public String industryLbl;
         public String externalRating;
         public String productArea;
-        public String guarantorNameFiscalId;
-        public Boolean isLocal;
         public String internalRatingScoringHtml;
         public String typeOfDealHtml;
         public String triHtml;
         public String bookingHtml;
-        public String bookingEFANHtml;
         public String tenorHtml;
         public String currencyCodeHtml;
         public String dealAmountHtml;
@@ -25,19 +27,25 @@ public without sharing class DMT_NBC_OppClientRenderer_GTB implements DMT_ViewRe
         public String capitalActionHtml;
         public String bankerNameHtml;
         public String commitDeadlineHtml;
-        public String structuredGTBCheckboxHtml;
 
         public OppClientData(DMT_ViewController.LineDataWrapper data) {
-
             this.clientGroup = getClientGroupString(data);
-            this.sectorHeadLbl = Util_Picklist.getLabelFromAPI('DMT_Opportunity_Client__c', 'DMT_Sector_Head__c').get(data.oppClient.DMT_Sector_Head__c);
-            this.industryLbl = Util_Picklist.getLabelFromAPI('DMT_Opportunity_Client__c', 'DMT_Industry__c').get(data.oppClient.DMT_Industry__c);
+            String lookupSectorHeadId = data.oppClient.DMT_Sector_Head_LKP__c;
+            String lookupSectorHead = data.oppClient.DMT_Sector_Head_LKP__r != null
+                ? DMT_FormattingUtils.checkNull(data.oppClient.DMT_Sector_Head_LKP__r.Name)
+                : '';
+            String defaultIndustry = Util_Picklist.getLabelFromAPI('DMT_Opportunity_Client__c', 'DMT_Industry__c').get(data.oppClient.DMT_Industry__c);
+            ValidationApproverData lookupData = parseLookupSectorHeadData(lookupSectorHead);
+            String validationResult = getValidationResult(data, lookupSectorHeadId);
+            this.sectorHeadLbl = buildSectorHeadLabel(lookupData, validationResult, lookupSectorHead);
+            String lookupIndustry = lookupData != null ? lookupData.industryName : null;
+            this.industryLbl = String.isNotBlank(lookupIndustry) ? lookupIndustry : DMT_FormattingUtils.checkNull(defaultIndustry);
+
             this.externalRating = DMT_FormattingUtils.checkNull(data.oppClient.DMT_External_Rating_SP__c)
                 + ' / ' + DMT_FormattingUtils.checkNull(data.oppClient.DMT_External_Rating_Moodys__c)
                 + ' / ' + DMT_FormattingUtils.checkNull(data.oppClient.DMT_External_Rating_Fitch__c);
             this.productArea = DMT_FormattingUtils.checkNull(data.opportunity.DMT_Product_Area__c);
-            this.guarantorNameFiscalId = DMT_FormattingUtils.checkNull(data.oppClient.DMT_Guarantor_Name_Fiscal_ID__c);
-            this.isLocal = data.opportunity.DMT_Threshold_Type__c == 'Local';
+
             String intRating = DMT_FormattingUtils.checkNull(data.oppClient.g_upd_lmscl_internal_ratg_type__c);
             String scoring = DMT_FormattingUtils.checkNull(data.oppClient.DMT_Scoring__c);
             this.internalRatingScoringHtml = intRating + (String.isNotBlank(intRating) && String.isNotBlank(scoring) ? '<br/>' : '') + scoring;
@@ -45,7 +53,6 @@ public without sharing class DMT_NBC_OppClientRenderer_GTB implements DMT_ViewRe
             this.typeOfDealHtml = DMT_FormattingUtils.checkNull(data.opportunity.Name);
             this.triHtml = DMT_FormattingUtils.checkNull(data.toolkitData.tri) + ' / ' + DMT_FormattingUtils.checkNull(data.toolkitData.positioning);
             this.bookingHtml = DMT_FormattingUtils.checkNull(data.oppBookingGeography);
-            this.bookingEFANHtml = DMT_FormattingUtils.checkNull(data.oppBookingEFAN);
             this.tenorHtml = DMT_FormattingUtils.checkNull(data.opportunity.DMT_Tenor__c);
             this.currencyCodeHtml = DMT_FormattingUtils.checkNull(data.opportunity.DMT_CurrencyText__c);
             this.dealAmountHtml = DMT_FormattingUtils.checkNull(DMT_FormattingUtils.toMillions(data.opportunity.DMT_Opportunity_amount__c));
@@ -54,17 +61,11 @@ public without sharing class DMT_NBC_OppClientRenderer_GTB implements DMT_ViewRe
             this.capitalActionHtml = DMT_FormattingUtils.checkNull(data.opportunity.DMT_Capital_Action__c);
             this.bankerNameHtml = DMT_FormattingUtils.checkNull(data.opportunity.DMT_GlobalBanker__c);
             this.commitDeadlineHtml = DMT_FormattingUtils.changeDateFormat(data.oppClient.DMT_Commitment_Deadline__c);
-            this.structuredGTBCheckboxHtml = buildCheckboxDivHtml(data.opportunity.DMT_Structured_GTB__c == true);
         }
+
         // ====================================================================================================
         // HELPER METHODS
         // ====================================================================================================
-
-        private String buildCheckboxDivHtml(Boolean checked) {
-            String checkValue = checked ? 'X' : '&nbsp;';
-            String style = 'display: inline-block; width: 12px; height: 12px; border: 1px solid #004481; text-align: center; vertical-align: middle; line-height: 12px; font-family: Arial, sans-serif; font-size: 10px; color: #004481; font-weight: bold; margin: 0 auto;';
-            return '<div style="' + style + '">' + checkValue + '</div>';
-        }
 
         public String getClientGroupString(DMT_ViewController.LineDataWrapper data) {
             if (data.opportunity.AccountId == null) return '';
@@ -78,6 +79,121 @@ public without sharing class DMT_NBC_OppClientRenderer_GTB implements DMT_ViewRe
             if (String.isBlank(accountName) || groupName.contains(accountName)) return groupName;
             return groupName + ' - ' + accountName;
         }
+
+        private ValidationApproverData parseLookupSectorHeadData(String lookupSectorHeadName) {
+            ValidationApproverData result = new ValidationApproverData();
+            String approverText = DMT_FormattingUtils.checkNull(lookupSectorHeadName).trim();
+
+            if (String.isBlank(approverText)) {
+                return result;
+            }
+
+            Integer sep = approverText.lastIndexOf(' - ');
+            if (sep > 0) {
+                result.industryName = approverText.substring(0, sep).trim();
+                result.approverName = approverText.substring(sep + 3).trim();
+                return result;
+            }
+
+            sep = approverText.lastIndexOf(' | ');
+            if (sep > 0) {
+                result.industryName = approverText.substring(0, sep).trim();
+                result.approverName = approverText.substring(sep + 3).trim();
+                return result;
+            }
+
+            Integer openParen = approverText.lastIndexOf('(');
+            if (openParen > 0 && approverText.endsWith(')')) {
+                result.approverName = approverText.substring(0, openParen).trim();
+                result.industryName = approverText.substring(openParen + 1, approverText.length() - 1).trim();
+                return result;
+            }
+
+            result.approverName = approverText;
+            return result;
+        }
+
+        private String getValidationResult(DMT_ViewController.LineDataWrapper data, String sectorHeadApproverId) {
+            String resultByApproverGroup = getLatestCompletedResultByApproverGroup(data, sectorHeadApproverId);
+            if (String.isNotBlank(resultByApproverGroup)) {
+                return resultByApproverGroup;
+            }
+
+            // Fallback to current behavior when there is no matching completed task.
+            DMT_Case_Steps_Controller.WRAPPER_Step step = getFirstPassportStepWithApprover(data);
+            return step == null
+                ? ''
+                : DMT_FormattingUtils.checkNull(step.result).trim();
+        }
+
+        private String getLatestCompletedResultByApproverGroup(DMT_ViewController.LineDataWrapper data, String sectorHeadApproverId) {
+            if (data == null || data.opportunity == null || String.isBlank(data.opportunity.Id) || String.isBlank(sectorHeadApproverId)) {
+                return '';
+            }
+
+            // CIBGLOBALD-5255 - approver group and latest completed approval Task loaded by DMT_ViewController.loadDataForComponents (renderers never query)
+            if (!data.loadedDataRequirements.contains(DMT_ViewController.DATA_SECTOR_HEAD_APPROVAL_TASK)) {
+                throw new DMT_CustomException(DMT_ViewController.DATA_SECTOR_HEAD_APPROVAL_TASK + ' not loaded by DMT_ViewController.loadDataForComponents');
+            }
+            Task latestCompletedTask = data.sectorHeadApprovalTask;
+            if (latestCompletedTask == null) {
+                return '';
+            }
+
+            return getTaskResultLabel(latestCompletedTask);
+        }
+
+        // CIBGLOBALD-5255 - getApproverGroupDeveloperName and getLatestCompletedApprovalTaskForGroup removed: the approver group comes from the clients subquery (DMT_View_Selector.getOpportunityWithRelatedData) and the Task from DMT_View_Selector.getLatestCompletedApprovalTaskForGroup, loaded by DMT_ViewController.loadDataForComponents
+
+
+        private String getTaskResultLabel(Task taskRecord) {
+            String rawResult = DMT_FormattingUtils.checkNull(taskRecord.DMT_Step_Result__c).trim();
+            if (rawResult == 'Yes') {
+                return DMT_FormattingUtils.checkNull(taskRecord.DMT_Task_Type__r != null ? taskRecord.DMT_Task_Type__r.DMT_Yes_Flag__c : '').trim();
+            }
+            if (rawResult == 'No') {
+                return DMT_FormattingUtils.checkNull(taskRecord.DMT_Task_Type__r != null ? taskRecord.DMT_Task_Type__r.DMT_No_Flag__c : '').trim();
+            }
+            if (rawResult == 'NA') {
+                return DMT_FormattingUtils.checkNull(taskRecord.DMT_Task_Type__r != null ? taskRecord.DMT_Task_Type__r.DMT_NA_Flag__c : '').trim();
+            }
+            return '';
+        }
+
+        private DMT_Case_Steps_Controller.WRAPPER_Step getFirstPassportStepWithApprover(DMT_ViewController.LineDataWrapper data) {
+            if (data == null || data.allsteps == null || data.allsteps.isEmpty()) {
+                return null;
+            }
+
+            for (DMT_Case_Steps_Controller.WRAPPER_Step feature : data.allsteps) {
+                if (feature == null || (feature.featureType != 'passport' && feature.featureType != null)) {
+                    continue;
+                }
+
+                if (String.isNotBlank(feature.approver)) {
+                    return feature;
+                }
+
+                if (feature.subitems != null) {
+                    for (DMT_Case_Steps_Controller.WRAPPER_Step subitem : feature.subitems) {
+                        if (subitem != null && String.isNotBlank(subitem.approver)) {
+                            return subitem;
+                        }
+                    }
+                }
+            }
+
+            return null;
+        }
+
+        private String buildSectorHeadLabel(ValidationApproverData lookupData, String validationResult, String fallback) {
+            if (lookupData == null || String.isBlank(lookupData.approverName)) {
+                return fallback;
+            }
+            return String.isNotBlank(validationResult)
+                ? lookupData.approverName + ' - ' + validationResult
+                : lookupData.approverName;
+        }
     }
 
     // CIBGLOBALD-4117 - getTrackedFields() = buildRenderFields()'s own field names (what gets
@@ -85,9 +201,9 @@ public without sharing class DMT_NBC_OppClientRenderer_GTB implements DMT_ViewRe
     // renderer doesn't use buildRenderFields(), just list the field API names directly instead.
     public List<String> getTrackedFields(SObject record) {
         return new List<String>{
-            'DMT_Product_Area__c', 'DMT_Capital_Action__c', 'DMT_Threshold_Type__c', 'Name',
+            'DMT_Product_Area__c', 'DMT_Capital_Action__c', 'Name',
             'DMT_Tenor__c', 'DMT_CurrencyText__c', 'DMT_Opportunity_amount__c', 'DMT_CUR_Notional_Amount__c',
-            'DMT_GlobalBanker__c', 'DMT_Structured_GTB__c',
+            'DMT_GlobalBanker__c',
             'DMT_branch_id_c__c', 'DMT_Entity__c', 'Entific__c', 'DMT_Booking_EFAN__c'
         };
     }
@@ -103,10 +219,9 @@ public without sharing class DMT_NBC_OppClientRenderer_GTB implements DMT_ViewRe
         return new Map<String, List<String>>{
             'Opportunity' => getTrackedFields(record),
             'DMT_Opportunity_Client__c' => new List<String>{
-                'DMT_Sector_Head__c', 'DMT_Industry__c', 'DMT_External_Rating_SP__c',
+                'DMT_Sector_Head_LKP__c', 'DMT_Industry__c', 'DMT_External_Rating_SP__c',
                 'DMT_External_Rating_Moodys__c', 'DMT_External_Rating_Fitch__c',
-                'DMT_Guarantor_Name_Fiscal_ID__c', 'g_upd_lmscl_internal_ratg_type__c',
-                'DMT_Scoring__c', 'DMT_Commitment_Deadline__c'
+                'g_upd_lmscl_internal_ratg_type__c', 'DMT_Scoring__c', 'DMT_Commitment_Deadline__c'
             }
         };
     }
@@ -166,17 +281,31 @@ public without sharing class DMT_NBC_OppClientRenderer_GTB implements DMT_ViewRe
             values.put('allInFb', summaryRow.get('allInFb'));
         }
 
-        if (opp.AccountId != null) {
-            List<DES_Denorm_AccountVisits__c> visits = DMT_View_Selector.getAccountVisitsByAccountId(opp.AccountId);
-            values.put('lastVisitClient', (visits != null && !visits.isEmpty()) ? visits[0].DES_Start_Date__c : null);
-        }
-
         return values;
     }
 
     // ==========================================
     // RENDER METHODS
     // ==========================================
+
+    /**
+     * CIBGLOBALD-5255 - Needs the latest completed approval Task of the sector head's group
+     * (DMT_ViewController.loadDataForComponents loads it; this renderer never queries), only when the
+     * section renders: for other Product Areas renderHtml shows the 'only available for GTB' warning.
+     */
+    public Set<String> getDataRequirements(DMT_ViewController.LineDataWrapper data) {
+        return data != null && data.opportunity != null && isAvailableForProductArea(data.opportunity)
+            ? new Set<String>{ DMT_ViewController.DATA_SECTOR_HEAD_APPROVAL_TASK }
+            : new Set<String>();
+    }
+
+    /**
+     * CIBGLOBALD-5255 - The section renders for Product Area GTB, or IB&F with Capital Action 'Extension RCF & TL'
+     * (moved from renderHtml so getDataRequirements uses the same condition).
+     */
+    private static Boolean isAvailableForProductArea(Opportunity opp) {
+        return opp.DMT_Product_Area__c == 'GTB' || (opp.DMT_Product_Area__c == 'IB&F' && opp.DMT_Capital_Action__c == 'Extension RCF & TL');
+    }
 
     public String renderHtml(DMT_ViewController.LineDataWrapper data) {
         if (data == null || data.oppClient.getPopulatedFieldsAsMap().isEmpty()) {
@@ -187,7 +316,10 @@ public without sharing class DMT_NBC_OppClientRenderer_GTB implements DMT_ViewRe
             if (Test.isRunningTest() && data.forceException) {
                 throw new AuraHandledException('Forced exception for test');
             }
-
+            if (!isAvailableForProductArea(data.Opportunity)) { // CIBGLOBALD-5255
+                return '<div style="background-color:#fff3cd; color:#856404; border:1px solid #ffeeba; border-left:4px solid #ffc107; border-radius:4px; padding:6px 10px; font-family:Arial, sans-serif; font-size:9px; line-height:1.2;">'
+                    + '&#9888; This section is only available for opportunities with Product Area GTB. Current Product Area: ' + data.Opportunity.DMT_Product_Area__c + '.</div>';
+            }
             OppClientData vals = new OppClientData(data);
 
             // ── Style constants (Ultra compact: line-height 1, minimal padding) ─────────────
@@ -197,16 +329,14 @@ public without sharing class DMT_NBC_OppClientRenderer_GTB implements DMT_ViewRe
 
             return renderGTBHtml(vals, L, V, E);
 
-        } catch (Exception e){
-            System.debug('Error in DMT_NBC_OppClientRenderer_GTB renderHtml, '+ e.getMessage() + ' ' + e.getLineNumber());
-            return '<div>Error: '+e.getMessage()+' - '+e.getLineNumber()+'</div>';
+        } catch (Exception e) {
+            System.debug('Error in DMT_NBC_OppClientRenderer_GTB renderHtml, ' + e.getMessage() + ' ' + e.getLineNumber());
+            return '<div>Error: ' + e.getMessage() + ' - ' + e.getLineNumber() + '</div>';
         }
     }
 
     // ==========================================
-    // GTB RENDER (table adapted for GTB)
-    // Always hides: Last Visit to the Client, Prospect, Under X-Sell Monitoring.
-    // Additionally hides (label + value) when Threshold Type = Local: Deal Amount Mn, Commitment Deadline.
+    // GTB GLOBAL RENDER
     // ==========================================
 
     private String renderGTBHtml(OppClientData vals, String L, String V, String E) {
@@ -214,14 +344,14 @@ public without sharing class DMT_NBC_OppClientRenderer_GTB implements DMT_ViewRe
         String h = '<div style="background-color:#004481; padding:6px; width:100%; box-sizing:border-box; page-break-inside:avoid; margin-bottom:15px;">';
 
         h += '<table style="width:97%; border-collapse:collapse; table-layout:fixed;">'
-           +'<colgroup>'
-           +'<col style="width:15%;">'
-           +'<col style="width:15%;">'
-           +'<col style="width:15%;">'
+           + '<colgroup>'
            + '<col style="width:15%;">'
-           +'<col style="width:2%;">'
-           +'<col style="width:20%;">'
-           +'<col style="width:15%;">'
+           + '<col style="width:15%;">'
+           + '<col style="width:15%;">'
+           + '<col style="width:15%;">'
+           + '<col style="width:2%;">'
+           + '<col style="width:20%;">'
+           + '<col style="width:15%;">'
            + '</colgroup>';
 
         h += '<tr>'
@@ -242,7 +372,7 @@ public without sharing class DMT_NBC_OppClientRenderer_GTB implements DMT_ViewRe
 
         h += '<tr>'
            + '<td style="' + L + '">Booking</td>'
-           + '<td colspan="3" style="' + V + '">' + vals.bookingEFANHtml + '</td>'
+           + '<td colspan="3" style="' + V + '">' + vals.bookingHtml + '</td>'
            + '<td style="' + E + '"></td>'
            + '<td style="' + L + '">TRI</td>'
            + '<td style="' + V + '">' + vals.triHtml + '</td>'
@@ -261,7 +391,7 @@ public without sharing class DMT_NBC_OppClientRenderer_GTB implements DMT_ViewRe
         h += '<tr>'
            + '<td style="' + L + '">Tenor</td>'
            + '<td style="' + L + '">Currency</td>'
-           + (vals.isLocal ? ('<td style="' + E + '"></td>') : ('<td style="' + L + '">Deal Amount Mn</td>'))
+           + '<td style="' + L + '">Deal Amount Mn</td>'
            + '<td style="' + L + '">BBVA Commit. Mn</td>'
            + '<td colspan="2" style="' + L + '">All in: Drawn | Undrawn</td>'
            + '<td style="' + L + '">Capital Action</td>'
@@ -270,7 +400,7 @@ public without sharing class DMT_NBC_OppClientRenderer_GTB implements DMT_ViewRe
         h += '<tr>'
            + '<td style="' + V + '">' + vals.tenorHtml + '</td>'
            + '<td style="' + V + '">' + vals.currencyCodeHtml + '</td>'
-           + (vals.isLocal ? ('<td style="' + E + '"></td>') : ('<td style="' + V + '">' + vals.dealAmountHtml + '</td>'))
+           + '<td style="' + V + '">' + vals.dealAmountHtml + '</td>'
            + '<td style="' + V + '">' + vals.bbvaCommitHtml + '</td>'
            + '<td colspan="2" style="' + V + '">' + vals.allInDrawnHtml + '</td>'
            + '<td style="' + V + '">' + vals.capitalActionHtml + '</td>'
@@ -289,9 +419,8 @@ public without sharing class DMT_NBC_OppClientRenderer_GTB implements DMT_ViewRe
         h += '<tr>'
            + '<td style="' + L + '">Sector Head</td>'
            + '<td style="' + V + '">' + vals.sectorHeadLbl + '</td>'
-           + (vals.isLocal
-                ? ('<td style="' + E + '"></td>' + '<td style="' + E + '"></td>')
-                : ('<td style="' + L + ' text-align:right;">Commit. Deadline&nbsp;</td>' + '<td style="' + V + '">' + vals.commitDeadlineHtml + '</td>'))
+           + '<td style="' + L + ' text-align:right;">Commit. Deadline </td>'
+           + '<td style="' + V + '">' + vals.commitDeadlineHtml + '</td>'
            + '<td style="' + E + '"></td>'
            + '</tr>';
 

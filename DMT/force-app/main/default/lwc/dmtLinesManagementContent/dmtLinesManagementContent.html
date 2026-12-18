@@ -40,6 +40,19 @@
                 </lightning-button>
             </template>
 
+            <!-- CIBGLOBALD-4872 -->
+            <template if:true={showRequestAction}>
+                <lightning-button
+                    label={requestActionLabel}
+                    icon-name="utility:send"
+                    icon-position="left"
+                    variant="neutral"
+                    disabled={disableRequestAction}
+                    data-action="request"
+                    onclick={handleAction}>
+                </lightning-button>
+            </template>
+
             <template if:true={showMoreActionsMenu}>
                 <lightning-button-menu
                     alternative-text="More actions"
@@ -152,16 +165,22 @@
                     onclick={handleCancelSelection}>
                 </lightning-button>
 
+                <!-- CIBGLOBALD-4872 - Enhancement to existing process: disabled until a line is selected, help text on hover -->
                 <lightning-button
                     label={bulkActionLabel}
                     variant="brand"
+                    disabled={isBulkActionDisabled}
+                    title={bulkActionHelpText}
                     onclick={executeBulkAction}>
                 </lightning-button>
 
                 <template if:true={showRenewAndModifyAction}>
+                <!-- CIBGLOBALD-4872 - Enhancement to existing process: disabled until a line is selected, help text on hover -->
                 <lightning-button
                     label="Renew and Modify"
                     variant="neutral"
+                    disabled={isBulkActionDisabled}
+                    title={bulkActionHelpText}
                     onclick={executeRenewAndModify}>
                 </lightning-button>
                 </template>

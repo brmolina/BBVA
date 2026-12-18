@@ -1,12 +1,14 @@
 public with sharing class DMT_Passport_Selector {
     public static DMT_Line__c getLine(String recordId) {
         // CIBGLOBALD-4613 - Enhancement to existing process: DMT_Parent_Line__r.Amount__c added to this query (DMT_LineFeatureGenCons_Calc.validationRenovationOtherLines no longer queries the parent line)
-        return [SELECT Name,Waiver__c, DMT_Parent_Line__r.Amount__c, DMT_DerivativesAmount__c, Line_Id__c, DMT_Client_Entific__c, Booking_Geography__c, OwnerId, DMT_Status_Completed__c, Start_Date__c, End_Date__c, CurrencyIsoCode, Line_Details__c, Client__c, Client_Code__c, Client__r.Name, Client_Type__c,
+        // Changes been made for CIBGLOBALD-5136 - Retrieve CreatedDate to populate the shared request body for lines.
+        return [SELECT Name, CreatedDate, Waiver__c, DMT_Parent_Line__r.Amount__c, DMT_DerivativesAmount__c, Line_Id__c, DMT_Client_Entific__c, Booking_Geography__c, OwnerId, DMT_Status_Completed__c, Start_Date__c, End_Date__c, CurrencyIsoCode, Line_Details__c, Client__c, Client_Code__c, Client__r.Name, Client_Type__c,
                     Client__r.DES_Tax_Identification_Number__c, Custom_Association__c, Custom_Association__r.Name, Client__r.Group_Code_EGS__c, Client__r.DES_Main_Parent__r.Name, DvP_Amount__c, FD_Amount__c, DMT_Total_Amount__c, Client__r.DES_Activity__c,
                     Repos_Limit_6M__c, Repos_Limit__c, DMT_ClientStarCode__c, DMT_Client_Rating_Date__c, DMT_ClientRating__c, DMT_ClientContracts__c, DMT_Parent_Line__r.Line_Id__c, DMT_Parent_Line__r.CurrencyIsoCode, DMT_Parent_Line__r.DvP_Amount__c,
                     DMT_Parent_Line__r.FD_Amount__c, DMT_Parent_Line__r.DMT_DerivativesAmount__c, DMT_Parent_Line__r.End_Date__c, DMT_Parent_Line__r.Start_Date__c , DMT_ApproverGlobalBanker__r.DMT_External_Id__c, DMT_Booking_Unit_Risk_Analyst__r.DMT_External_Id__c, DMT_Approver__r.DMT_External_Id__c,
                     DMT_ApproverGlobalBanker__r.DMT_Approver_Code__c, DMT_Booking_Unit_Risk_Analyst__r.DMT_Approver_Code__c, DMT_Approver__r.DMT_Approver_Code__c,
-                    RecordType.DeveloperName, DMT_LastLevelId__c, Amount__c, Status__c, Closed__c, DMT_line_template_type__c, DMT_Parent_Line__c, DMT_Parent_Code_Form__c, gf_min_raroec_wo_fcg_per__c, gf_min_rorc_wo_fcg_per__c, CoreDocsTaxonomyValues__c
+                    // Changes been made for CIBGLOBALD-4969 - Load institution type in the existing line payload query.
+                    DMT_Institution_Type__c, RecordType.DeveloperName, DMT_LastLevelId__c, Amount__c, Status__c, Closed__c, DMT_line_template_type__c, DMT_Parent_Line__c, DMT_Parent_Code_Form__c, gf_min_raroec_wo_fcg_per__c, gf_min_rorc_wo_fcg_per__c, CoreDocsTaxonomyValues__c
         FROM DMT_Line__c
         WHERE Id = :recordId WITH USER_MODE];
     }
@@ -136,7 +138,8 @@ public with sharing class DMT_Passport_Selector {
     }
 
     public static List<Opportunity> getOpportunity(String recordId) {
-        List<Opportunity> opp = [SELECT Name,DMT_Entity__c ,DMT_Sanction__c, DMT_CurrencyText__c,DMT_Opp_Id__c,DMT_CUR_Notional_Amount__c,DMT_Opportunity_amount__c,DMT_DATE_Maturity_Date__c,opp_external_id__c, DES_Client_Text__c,Booking__c,
+        // Changes been made for CIBGLOBALD-5136 - Retrieve CreatedDate to populate the shared request body for opportunities.
+        List<Opportunity> opp = [SELECT Name, CreatedDate, DMT_Entity__c ,DMT_Sanction__c, DMT_CurrencyText__c,DMT_Opp_Id__c,DMT_CUR_Notional_Amount__c,DMT_Opportunity_amount__c,DMT_DATE_Maturity_Date__c,opp_external_id__c, DES_Client_Text__c,Booking__c,
                 DES_Booking_Geography__c, OwnerId, StageName, DMT_DATE_Initial_Date__c, DES_Date_Won_Lost__c,Account.g_customer_id__c, CurrencyIsoCode, Account.Client_STAR_ID__c, Account.Name,
                 Account.DES_Client_Type__c, Account.DES_Tax_Identification_Number__c, AccountId, Account.Group_Code_EGS__c, Account.DES_Main_Parent__r.Name, DMT_NUM_Version__c, Entific__c, CoreDocsTaxonomyValues__c,
                 Account.DES_Group_Code__c, DMT_Threshold_Type__c, DMT_Parent_Opportunity__c
@@ -149,13 +152,15 @@ public with sharing class DMT_Passport_Selector {
         return [SELECT Id, Name, Industry, DES_Group_Code__c,DES_Rating_Int__c, DES_Main_Parent__c, DES_Main_Parent__r.Name,g_customer_id__c, Client_STAR_ID__c, DES_Client_Type__c, DES_Tax_Identification_Number__c, Group_Code_EGS__c, DES_Structure_Type__c,DES_Segment__c, RecordType.DeveloperName,
                     /* Child Opportunity */
                     (
-                        SELECT Id, Name, DMT_Entity__c, DMT_Bussiness_Approved_Date__c,DMT_Opp_Id__c, DMT_branch_id_c__c, DMT_CUR_Notional_Amount__c, DMT_Opportunity_amount__c, DMT_DATE_Maturity_Date__c, opp_external_id__c, DES_Client_Text__c, Booking__c, DES_Booking_Geography__c,
+                        // Changes been made for CIBGLOBALD-5136 - Load CreatedDate for the Opportunity payload.
+                        SELECT Id, Name, CreatedDate, DMT_Entity__c, DMT_Bussiness_Approved_Date__c,DMT_Opp_Id__c, DMT_branch_id_c__c, DMT_CUR_Notional_Amount__c, DMT_Opportunity_amount__c, DMT_DATE_Maturity_Date__c, opp_external_id__c, DES_Client_Text__c, Booking__c, DES_Booking_Geography__c,
                         OwnerId, StageName, DMT_DATE_Initial_Date__c, DES_Date_Won_Lost__c, CurrencyIsoCode, DMT_NUM_Version__c, Entific__c, AccountId, DMT_CurrencyText__c, DMT_Client_Type__c, Account.DES_Client_Type__c, Account.DES_Rating_Int__c,
                         Account.Client_STAR_ID__c, Account.Name,Account.g_customer_id__c, DMT_Sanction__c,DMT_Sanction__r.Start_Date__c,DMT_Sanction__r.End_Date__c,DMT_Sanction__r.DMT_Bussiness_Approved_Date__c,DMT_Sanction__r.DMT_Business_Approved_End_Date__c,DMT_Sanction__r.Line_Id__c,DMT_Sanction__r.DMT_Opportunity__c, DMT_Threshold_Type__c, DMT_Booking_Unit_Risk_Analyst__r.DMT_External_Id__c, DMT_ApproverGlobalBanker__r.DMT_External_Id__c, DMT_Approver__r.DMT_External_Id__c, CoreDocsTaxonomyValues__c,
                         DMT_Booking_Unit_Risk_Analyst__r.DMT_Approver_Code__c, DMT_ApproverGlobalBanker__r.DMT_Approver_Code__c, DMT_Approver__r.DMT_Approver_Code__c,
                         underwriting_agreement_type__c, RecordTypeId,DMT_Product_Area__c,DMT_CUR_Notional__c, DMT_Tenor__c, DMT_Capital_Action__c, DMT_ContingentCommitments__c, DMT_Confidential__c, DMT_Defense_Due_Diligence__c,
                         DMT_Booking_EFAN__c, DMT_SPPI_File_Uploaded__c, DMT_SPPI_Status__c, DMT_SPPI_User__c,
                         DMT_Financial_Sponsors__c, DMT_Structured_GTB__c, DMT_Credentials__c,
+                        DMT_Sanction__r.DMT_Individual_Disposal_Approval__c, DMT_DealType__c, DMT_ProjectFinanceModality__c,DMT_ISF__c,
                             /* Child Opportunity Custom Association */
                             (
                             SELECT Id, g_customer_id__c
@@ -164,11 +169,12 @@ public with sharing class DMT_Passport_Selector {
                             ),
                             /* Child Opportunity Client */
                             (
-                                SELECT Id, Counterpart__c,DMT_External_Rating_SP__c,DMT_External_Rating_Moodys__c,DMT_Sector_Head__c,DMT_External_Rating_Fitch__c,DMT_CAMN__c,DMT_Leveraged_Lending__c,DMT_Industry__c,DMT_Sector__c, DMT_Subsector__c, DMT_Activity__c, Alpha_Code_Client__c, AVC_Check__c, Group_Sales_Check__c, European_Bank_Check__c, g_upd_lmscl_internal_ratg_type__c, External_Rating__c, SCRA__c, Group_Sales__c, DMT_Scoring__c,DMT_Pure_Player__c, DMT_Currency__c, DMT_Client_Net_Incomes__c, DMT_Client_RWA__c,
+                                // Changes been made for CIBGLOBALD-4969 - Load institution type for the existing Opportunity Client selection.
+                                SELECT Id, DMT_Institution_Type__c, Counterpart__c,DMT_External_Rating_SP__c,DMT_External_Rating_Moodys__c,DMT_Sector_Head__c,DMT_External_Rating_Fitch__c,DMT_CAMN__c,DMT_Show_PAWIF_Feature__c,DMT_Leveraged_Lending__c,DMT_Industry__c,DMT_Sector__c, DMT_Subsector__c, DMT_Activity__c, Alpha_Code_Client__c, AVC_Check__c, Group_Sales_Check__c, European_Bank_Check__c, g_upd_lmscl_internal_ratg_type__c, External_Rating__c, SCRA__c, Group_Sales__c, DMT_Scoring__c,DMT_Pure_Player__c, DMT_Currency__c, DMT_Client_Net_Incomes__c, DMT_Client_RWA__c,
                                         Past2_FY_Total_X_Sell_amount__c, Past2_FY_Child_X_Sell_amount__c,
                                         Past_FY_Total_X_Sell_amount__c, Past_FY_Child_X_Sell_amount__c,
                                         Current_FY_Total_X_Sell_amount__c, Current_FY_Child_X_Sell_amount__c,
-                                        Next_FY_Total_X_Sell_amount__c, Next_FY_Child_X_Sell_amount__c, DMT_Xsell_Cost_to_Income__c, DMT_Guarantor_Name_Fiscal_ID__c, DMT_Sustainable_Deal__c
+                                        Next_FY_Total_X_Sell_amount__c, Next_FY_Child_X_Sell_amount__c, DMT_Xsell_Cost_to_Income__c, DMT_Guarantor_Name_Fiscal_ID__c, DMT_Sustainable_Deal__c, DMT_Subsidiary_Type__c
                                                                 FROM DMT_MDE_Opportunities_Clients__r
                             ),
                             // Child Opportunity DMT_X_Sell__c
@@ -181,17 +187,20 @@ public with sharing class DMT_Passport_Selector {
                                 SELECT Id,Name,gf_maturity_date__c,DMT_TXT_ProductNameOLI__c,DMT_Associated_Line_Product__c,ProductCode,gf_accrual_fees_bp__c,DMT_NewMoney_BBVA__c,DMT_OldMoney_BBVA__c,DMT_balloon_amortization_indicator__c,DMT_bullet_amortization_indicator__c,DMT_Expected_Drawn__c,DMT_PricingGrid_OR_StepUps__c, syndicated_loan_drawn_amount__c, DMT_Extension_Duration_Fees__c, DMT_Risk_Type__c,DMT_TXT_Comentarios__c,loan_purpose_desc__c, Product2Id,gf_entity_id__c,gf_financing_type__c,gf_funding_cost_db__c,gf_green_bonus__c,gf_social_bond__c,gf_funding_cost_fb__c,
                                 CurrencyIsoCode,g_product_id__c,gf_country_risk__c,gf_country_rating__c,gf_crr2_essential_public_services__c,Funding_Curve__c,Life_Funding_Type__c,gf_amortization_type__c,gf_payment_frequency__c,
                                 gf_intermediate_date__c,g_branch_id__c,gf_initial_date__c,g_currency_id__c, DMT_Associated_Line_Product__r.gf_group_priority_line_id__c, gf_group_priority_opportunity_id__c, DMT_Deal_Amount_Tenors__c,
+                                // Changes been made for CIBGLOBALD-5020 - Fetch individual disposal approval from the associated line product.
+                                DMT_Associated_Line_Product__r.DMT_Individual_Disposal_Approval__c,
                                 DMT_sustainable_deal_assessment__c,DMT_PER_Sustainability_Percentage__c,DMT_Sustainable_Deal_Subtype__c,DMT_Sustainability_bonus_eligible__c,DMT_sustainable_deal_value__c, DMT_RateType__c ,DMT_Sustainability_deal_value_criteria__c,DMT_Deal_amount__c, DMT_Liquidity_Fee__c, entity_role_type__c, DMT_Sub_Limit__c,DMT_Line_LC_LNC__c,DMT_Line_Oneoffdeal__c,
-                                bbva_prtcp_tranche_amount__c, g_line_commitment_level_type__c,
+                                bbva_prtcp_tranche_amount__c, g_line_commitment_level_type__c, DMT_ConstructionCompletionDate__c, DMT_Currency_Disposal__c,
                                 // Child Opportunity Mitigants
                                 (
                                     SELECT id,AVC__c,AVC_Check__c,Internal_Rating__c,DMT_Country_Guarantor__c,European_Bank_Check__c,CurrencyIsoCode, DMT_Currency__c, european_Bank__c,DMT_Opportunity_Product__c,Mitigant__c,mitigant_type__c,counterpart__c,
-                                    rating_long_Scale__c,External_Rating__c,SCRA__c,Liquidation_Period__c,End_Date__c,Commercial_Percentage__c,Political_Percentage__c,Garantor_European_ECA__c, DMT_Scoring__c
+                                    rating_long_Scale__c,External_Rating__c,SCRA__c,Liquidation_Period__c,End_Date__c,Commercial_Percentage__c,Political_Percentage__c,Garantor_European_ECA__c, DMT_Scoring__c,
+                                    DMT_Guarantor_Account__c, DMT_Guarantor_Account__r.g_customer_id__c
                                     FROM Opportunity_Mitigants__r
                                 ),
                                 // Child Opportunity Tenors
                                 (
-                                    SELECT Id,DMT_Opportunity_Product__c,gf_tenor_date__c,gj_nominal_amount_db__c,gf_nominal_amount_fb__c,gf_spread_db__c,gf_spread_fb__c,gf_accrual_fees_bp__c,gf_non_accrual_fees_bp__c,DMT_Manual_RW__c
+                                    SELECT Id,DMT_Opportunity_Product__c,gf_tenor_date__c,gj_nominal_amount_db__c,gf_nominal_amount_fb__c,gf_spread_db__c,gf_spread_fb__c,gf_accrual_fees_bp__c,gf_non_accrual_fees_bp__c,DMT_Manual_RW__c, DMT_Slotting__c, DMT_LossGivenDefault__c
                                     FROM Opportunity_Tenors__r
                                 ),
                                 // Child Underlyings
@@ -399,6 +408,25 @@ public with sharing class DMT_Passport_Selector {
         return passports.isEmpty() ? null : passports[0];
     }
 
+    public static Boolean hasValidPassportForOpportunity(Id opportunityId) {
+        if (opportunityId == null) {
+            return false;
+        }
+        
+        List<Passport__c> passports = [
+            SELECT Id, DMT_Passport_Save__c
+            FROM Passport__c
+            WHERE Opportunity__c = :opportunityId
+            WITH USER_MODE
+        ];
+        for (Passport__c passport : passports) {
+            if (String.isNotBlank(passport.DMT_Passport_Save__c)) {
+                return true;
+            }
+        }
+        return false;
+    }
+
     public static List<Account> getLocalclient (List<String> localclientId) {
         return [SELECT Id, g_customer_id__c FROM Account WHERE g_customer_id__c IN :localclientId WITH USER_MODE];
     }
@@ -429,7 +457,7 @@ public with sharing class DMT_Passport_Selector {
     }
 
     public static List<OpportunityLineItem> getOpportunityLineItems(String recordId){
-        return [SELECT Id,gf_maturity_date__c,ProductCode,DMT_Risk_Type__c,Product2Id,gf_entity_id__c,gf_financing_type__c,gf_funding_cost_db__c,gf_green_bonus__c,gf_social_bond__c,gf_funding_cost_fb__c,CurrencyIsoCode,g_product_id__c,gf_country_risk__c,gf_country_rating__c,gf_crr2_essential_public_services__c,Funding_Curve__c,Life_Funding_Type__c,gf_amortization_type__c,gf_payment_frequency__c,gf_intermediate_date__c,g_branch_id__c,gf_initial_date__c,g_currency_id__c, DMT_Deal_amount__c, DMT_Liquidity_Fee__c, g_line_commitment_level_type__c
+        return [SELECT Id,gf_maturity_date__c,ProductCode,DMT_Risk_Type__c,Product2Id,gf_entity_id__c,gf_financing_type__c,gf_funding_cost_db__c,gf_green_bonus__c,gf_social_bond__c,gf_funding_cost_fb__c,CurrencyIsoCode,g_product_id__c,gf_country_risk__c,gf_country_rating__c,gf_crr2_essential_public_services__c,Funding_Curve__c,Life_Funding_Type__c,gf_amortization_type__c,gf_payment_frequency__c,gf_intermediate_date__c,g_branch_id__c,gf_initial_date__c,g_currency_id__c, DMT_Deal_amount__c, DMT_Liquidity_Fee__c, g_line_commitment_level_type__c, DMT_Currency_Disposal__c
         FROM OpportunityLineItem
         WHERE OpportunityId  = :recordId WITH USER_MODE];
     }
@@ -641,14 +669,14 @@ public with sharing class DMT_Passport_Selector {
         ];
     }
 
-    public static List<DMT_Taxonomy_Values__c> getUnderlyingTaxonomyByNames(Set<String> names) {
-        if (names == null || names.isEmpty()) {
+    public static List<DMT_Taxonomy_Values__c> getUnderlyingTaxonomyByNames(Set<String> names, String catalog) {
+        if (names == null || names.isEmpty() || catalog == null) {
             return new List<DMT_Taxonomy_Values__c>();
         }
         return [
             SELECT DMT_Name_EN__c, gf_catalog_atrb_val1_name_c__c
             FROM DMT_Taxonomy_Values__c
-            WHERE DMT_Catalog__c = 'D744'
+            WHERE DMT_Catalog__c = :catalog
               AND DMT_Name_EN__c IN :names
             WITH USER_MODE
         ];

@@ -1,9 +1,14 @@
-    /**
+/**
  * @description Bulk Import load (LWC dmt_bulk_import, Process). Reworked in CIBGLOBALD-4851: one unit per line with its
  * products; the Lines file creates / updates the line, a loaded products table replaces all Risk Line Terms / Line Product
  * Items of that line; client from Client_Code__c (customer or group code); a line outside Draft whose blocked fields change
  * is saved through Draft and moved back to its status (or to the status of its g_line_status_type__c code) by
  * DMT_BatchSanctionAMIWEB; row errors and progress go to the screen through DMT_BulkImportProgress__e.
+ * CIBGLOBALD-5228: loads of hundreds of lines - the load is read in start (asynchronous heap) and not kept in the job
+ * state, each chunk reports its own failed rows, the final error list is never cut, and the line by line retry of a chunk
+ * stops before the transaction limits. Before the save, a line that breaks a copied org rule (validation rules, text
+ * lengths, restricted picklists, term continuity when the save changes its status) is rejected alone, so it does not fail
+ * the save of its group.
  */
 // without sharing: the import is a system load run by the Bulk Import users (DMT_Line_God); clients
 // (Account, Private sharing) and existing lines must be found whether or not the running user can see them.
@@ -31,7 +36,22 @@ public without sharing class DMT_BulkImportBatch implements Database.Batchable<O
     // lines per batch chunk (each with its products): the chunk runs delete + insert + update once
     public static final Integer UNITS_PER_CHUNK = 10;
 
-    private static final Integer MAX_ERROR_ENTRIES = 500;
+    // CIBGLOBALD-5228 - length of DMT_BulkImportProgress__e.Errors_JSON__c: the error list is cut to whole entries
+    // that fit (errorsJsonThatFits). The 500 entries cap is removed: every failed row is reported.
+    @TestVisible private static final Integer ERRORS_JSON_MAX = 131072;
+    // CIBGLOBALD-5228 - years of the dates a Salesforce Date field stores (parseDateValue)
+    private static final Integer DATE_MIN_YEAR = 1700;
+    private static final Integer DATE_MAX_YEAR = 4000;
+    // CIBGLOBALD-5228 - message of a line not tried in the line by line retry of its chunk (saveWorks)
+    @TestVisible private static final String NOT_TRIED_MESSAGE = 'Not tried: the other lines of its group used up the '
+        + 'Salesforce limits of the transaction while being saved one by one. Load this line again with Start Over.';
+    // CIBGLOBALD-5228 - record type whose lines may have an amount without DMT_LastLevelId__c (validation rule
+    // DMT_Line__c.LastLevelIdBlankWhenAmountFilled)
+    private static final String RECORD_TYPE_TREASURY = 'TreasurySettlement';
+    // CIBGLOBALD-5228 - geographies whose Singular terms are not checked for continuity (DMT_Line_Helper.validateRiskLineTermContinuity)
+    private static final Set<String> SINGULAR_UNCHECKED_GEOGRAPHIES = new Set<String>{ 'CO', 'PE' };
+    // CIBGLOBALD-5228 - active values of the restricted picklists of the file columns, by value in upper case (putValue)
+    private static final Map<Schema.SObjectField, Map<String, String>> RESTRICTED_VALUES = new Map<Schema.SObjectField, Map<String, String>>();
     // line statuses by g_line_status_type__c code (same map as DMT_BatchSanctionAMIWEB)
     public static final Map<String, String> STATUS_BY_CODE = new Map<String, String>{
         'DR' => 'Draft', 'PR' => 'Proposal', 'AP' => 'Approval', 'RC' => 'Ready to close', 'CL' => 'Closed', 'CW' => 'Closed'
@@ -114,6 +134,10 @@ public without sharing class DMT_BulkImportBatch implements Database.Batchable<O
     // the events published in this transaction, read by the tests
     @TestVisible private static List<DMT_BulkImportProgress__e> publishedEvents = new List<DMT_BulkImportProgress__e>();
     private List<Map<String, Object>> collectedErrors = new List<Map<String, Object>>();
+    // CIBGLOBALD-5228 - the failed rows of the chunk being run (its IN_PROGRESS event) and the load as sent by the
+    // screen (JSON), read in start
+    private List<Map<String, Object>> chunkErrors = new List<Map<String, Object>>();
+    private String unitsJson;
 
     /**
      * @description Process of a Bulk Import load: units = one per line (see UNIT_* keys), recordTypeName
@@ -130,19 +154,42 @@ public without sharing class DMT_BulkImportBatch implements Database.Batchable<O
         this.totalRows       = units.size();
     }
 
+    /**
+     * @description CIBGLOBALD-5228 - Process of a Bulk Import load sent as JSON (DMT_BulkImportController.processImport):
+     * the units are read in start, in the asynchronous transaction, so the click on Process does not hold the whole load
+     * in its heap twice (text and maps).
+     */
+    public DMT_BulkImportBatch(String unitsJson, String jobId, String recordTypeName) {
+        this.unitsJson       = unitsJson;
+        this.jobId           = jobId;
+        this.importType      = IMPORT_TYPE_PROCESS;
+        this.recordTypeName  = recordTypeName;
+    }
+
     public Iterable<Object> start(Database.BatchableContext bc) {
+        // CIBGLOBALD-5228 - the load is read here and dropped from the job state: a stateful batch saves its fields
+        // after every transaction, and the platform keeps the returned rows itself
+        List<Object> units = rows;
+        if (units == null) {
+            units = unitsJson == null ? new List<Object>() : (List<Object>) JSON.deserializeUntyped(unitsJson);
+        }
+        totalRows = units.size();
+        rows      = null;
+        unitsJson = null;
         publishProgress('IN_PROGRESS');
-        return rows;
+        return units;
     }
 
     public void execute(Database.BatchableContext bc, List<Object> scope) {
+        chunkErrors = new List<Map<String, Object>>(); // CIBGLOBALD-5228
         List<Map<String, Object>> chunk = new List<Map<String, Object>>();
         for (Object o : scope) {
             chunk.add((Map<String, Object>) o);
         }
         processUnits(chunk);
         processedCount += chunk.size();
-        publishProgress('IN_PROGRESS');
+        // CIBGLOBALD-5228 - the event of a chunk carries the failed rows of that chunk only
+        publishEvent(jobId, importType, EVENT_IN_PROGRESS, totalRows, processedCount, successCount, errorCount, chunkErrors);
     }
 
     public void finish(Database.BatchableContext bc) {
@@ -189,35 +236,38 @@ public without sharing class DMT_BulkImportBatch implements Database.Batchable<O
             }
         }
 
-        Map<String, Id> userIdMap = new Map<String, Id>();
         Set<String> userExtIds = new Set<String>();
         for (Map<String, Object> row : fileRows) {
             String uid = ownerExtId(row);
             if (uid != null) userExtIds.add(uid);
         }
-        if (!userExtIds.isEmpty()) {
-            for (User u : [SELECT Id, ID_User__c FROM User WHERE ID_User__c IN :userExtIds AND IsActive = true]) {
-                userIdMap.put(u.ID_User__c, u.Id);
-            }
-        }
+        Map<String, Id> userIdMap = activeUsersByExtId(userExtIds); // CIBGLOBALD-5228
 
         // Existing lines: status kept on update, Id for the update
         // query adds g_line_status_type__c, the fields blocked outside Draft (BLOCKED_OUTSIDE_DRAFT) and
         // the fields of the rule ApprovalProcessDataEdit with Closed__c and DMT_Allow_Approval_Edit__c (approvalDataLocked),
         // compared by planStatus
+        // CIBGLOBALD-5228 - query adds End_Date__c and the entific of the Booking Unit Risk Analyst (lineRuleError)
         Map<String, String> existingStatusMap = new Map<String, String>();
         Map<String, DMT_Line__c> existingLines = new Map<String, DMT_Line__c>();
+        Set<String> ambiguousLineIds = new Set<String>(); // CIBGLOBALD-5228
         for (DMT_Line__c existing : [SELECT Id, Line_Id__c, Status__c, g_line_status_type__c, Name, Booking_Geography__c,
-                                            CurrencyIsoCode, Start_Date__c, DvP_Amount__c, FD_Amount__c, Repos_Limit__c,
+                                            CurrencyIsoCode, Start_Date__c, End_Date__c, DvP_Amount__c, FD_Amount__c, Repos_Limit__c,
                                             Repos_Limit_6M__c, First_Breakclause__c, Breakclause_Frequency__c, Waiver__c,
                                             Client__c, Amount__c, DMT_LastLevelId__c,
                                             Closed__c, DMT_Allow_Approval_Edit__c, DMT_Operation__c, DMT_Nominal__c,
                                             DMT_RAROEC_RORC_Proposal__c, DMT_Franchise_L12M__c, DMT_Comments__c,
                                             DMT_Additional_Restrictions__c, DMT_Client_Use__c, DMT_ApproverGlobalBanker__c,
-                                            DMT_Booking_Unit_Risk_Analyst__c, DMT_Approver__c
-                                     FROM DMT_Line__c WHERE Line_Id__c IN :chunkLineIds]) {
-            existingStatusMap.put(existing.Line_Id__c, existing.Status__c);
-            existingLines.put(existing.Line_Id__c, existing);
+                                            DMT_Booking_Unit_Risk_Analyst__c, DMT_Booking_Unit_Risk_Analyst__r.DMT_Entific__c,
+                                            DMT_Approver__c
+                                     FROM DMT_Line__c WHERE Line_Id__c IN :chunkLineIds WITH SYSTEM_MODE]) { // CIBGLOBALD-5228
+            // CIBGLOBALD-5228 - by Line ID in upper case (Line_Id__c is not case sensitive), counting the lines of each ID
+            String key = existing.Line_Id__c.toUpperCase();
+            if (existingLines.containsKey(key)) {
+                ambiguousLineIds.add(key);
+            }
+            existingStatusMap.put(key, existing.Status__c);
+            existingLines.put(key, existing);
         }
 
         List<Map<String, Object>> updatedLineRows = new List<Map<String, Object>>();
@@ -232,7 +282,9 @@ public without sharing class DMT_BulkImportBatch implements Database.Batchable<O
         List<UnitWork> works = new List<UnitWork>();
         for (Map<String, Object> unit : chunk) {
             UnitWork work = new UnitWork(unit);
-            String error = buildUnit(work, unit, userIdMap, lineRecordTypeId, existingStatusMap, existingLines, accountIdByClientCode);
+            String error = work.lineId != null && ambiguousLineIds.contains(work.lineId.toUpperCase()) // CIBGLOBALD-5228
+                ? 'Line_Id__c ' + work.lineId + ' is used by more than one line in Salesforce: fix the duplicate lines in Salesforce first.'
+                : buildUnit(work, unit, userIdMap, lineRecordTypeId, existingStatusMap, existingLines, accountIdByClientCode);
             if (error != null) {
                 addRowError(work.rowNumber, work.lineRow, 'Line_Id__c', 'Name', error);
             } else {
@@ -243,7 +295,109 @@ public without sharing class DMT_BulkImportBatch implements Database.Batchable<O
             return;
         }
         loadOldChildren(works);
+        works = withoutBrokenTermContinuity(works); // CIBGLOBALD-5228
+        if (works.isEmpty()) {
+            return;
+        }
         saveWorks(works);
+    }
+
+    /**
+     * @description CIBGLOBALD-5228 - Ids of the active users by their ID_User__c as stored (the keys are case sensitive):
+     * the owner of the loaded lines (buildLine) and the owner check of the LWC preview
+     * (DMT_BulkImportController.getActiveUserIds). A user not found or inactive is not in the map: the line keeps its
+     * owner, or a new line gets the user running the load.
+     */
+    public static Map<String, Id> activeUsersByExtId(Set<String> extIds) {
+        Map<String, Id> userIdMap = new Map<String, Id>();
+        if (extIds == null || extIds.isEmpty()) {
+            return userIdMap;
+        }
+        for (User u : [SELECT Id, ID_User__c FROM User WHERE ID_User__c IN :extIds AND IsActive = true WITH SYSTEM_MODE]) {
+            userIdMap.put(u.ID_User__c, u.Id);
+        }
+        return userIdMap;
+    }
+
+    /**
+     * @description CIBGLOBALD-5228 - Rejects before the save the lines whose save changes their status (sent to Draft by
+     * planStatus) when the Risk Line Terms they will have break the check of the trigger (DMT_Line_TriggerHandler.beforeUpdate
+     * > DMT_Line_Helper.validateRiskLineTermContinuity, on every status change): one such line would fail the save of the
+     * whole group. Terms once saved: the file rows when the load replaces them, else the Salesforce records not removed.
+     * One query, only when such lines keep their Salesforce terms. Returns the works to save.
+     */
+    private List<UnitWork> withoutBrokenTermContinuity(List<UnitWork> works) {
+        Set<Id> keptTermLineIds = new Set<Id>();
+        for (UnitWork work : works) {
+            if (work.statusChangesOnSave && !work.replaceRlt) {
+                keptTermLineIds.add(work.existingLineId);
+            }
+        }
+        Map<Id, List<DMT_Risk_Line_Term__c>> keptTermsByLine = new Map<Id, List<DMT_Risk_Line_Term__c>>();
+        if (!keptTermLineIds.isEmpty()) {
+            for (DMT_Risk_Line_Term__c term : [SELECT Id, DMT_Line__c, DMT_Risk_Type__c, DMT_Init_Term__c, DMT_End_Term__c
+                                               FROM DMT_Risk_Line_Term__c WHERE DMT_Line__c IN :keptTermLineIds WITH SYSTEM_MODE]) {
+                if (!keptTermsByLine.containsKey(term.DMT_Line__c)) {
+                    keptTermsByLine.put(term.DMT_Line__c, new List<DMT_Risk_Line_Term__c>());
+                }
+                keptTermsByLine.get(term.DMT_Line__c).add(term);
+            }
+        }
+        List<UnitWork> valid = new List<UnitWork>();
+        for (UnitWork work : works) {
+            String error = null;
+            if (work.statusChangesOnSave) {
+                List<DMT_Risk_Line_Term__c> terms = new List<DMT_Risk_Line_Term__c>();
+                if (work.replaceRlt) {
+                    terms.addAll(work.terms);
+                } else if (keptTermsByLine.containsKey(work.existingLineId)) {
+                    Set<Id> removed = new Set<Id>(work.oldChildIds);
+                    for (DMT_Risk_Line_Term__c term : keptTermsByLine.get(work.existingLineId)) {
+                        if (!removed.contains(term.Id)) {
+                            terms.add(term);
+                        }
+                    }
+                }
+                error = termContinuityError(terms, work.geography);
+            }
+            if (error != null) {
+                addRowError(work.rowNumber, work.lineRow, 'Line_Id__c', 'Name', error + ' (checked when the load sends the line to Draft)');
+            } else {
+                valid.add(work);
+            }
+        }
+        return valid;
+    }
+
+    /**
+     * @description CIBGLOBALD-5228 - The error DMT_Line_Helper.validateRiskLineTermContinuity gives a line with these terms
+     * (each risk type alone, blank type skipped, Singular skipped on CO and PE lines, DMT_Line_Helper.validateTermGroup),
+     * or null.
+     */
+    @TestVisible
+    private static String termContinuityError(List<DMT_Risk_Line_Term__c> terms, String geography) {
+        Map<String, List<DMT_Risk_Line_Term__c>> termsByRiskType = new Map<String, List<DMT_Risk_Line_Term__c>>();
+        for (DMT_Risk_Line_Term__c term : terms) {
+            if (String.isBlank(term.DMT_Risk_Type__c)) {
+                continue;
+            }
+            if (!termsByRiskType.containsKey(term.DMT_Risk_Type__c)) {
+                termsByRiskType.put(term.DMT_Risk_Type__c, new List<DMT_Risk_Line_Term__c>());
+            }
+            termsByRiskType.get(term.DMT_Risk_Type__c).add(term);
+        }
+        String lineGeography = geography == null ? '' : geography.trim().toUpperCase();
+        DMT_Line_Helper helper = new DMT_Line_Helper();
+        for (String riskType : termsByRiskType.keySet()) {
+            if (riskType == DMT_Constants.RSK_SINGULAR && SINGULAR_UNCHECKED_GEOGRAPHIES.contains(lineGeography)) {
+                continue;
+            }
+            String error = helper.validateTermGroup(termsByRiskType.get(riskType), riskType);
+            if (error != null) {
+                return error;
+            }
+        }
+        return null;
     }
 
     /**
@@ -256,8 +410,12 @@ public without sharing class DMT_BulkImportBatch implements Database.Batchable<O
         if (work.lineId == null) {
             return 'Line_Id__c is required.';
         }
-        DMT_Line__c existing = existingLines.get(work.lineId);
+        DMT_Line__c existing = existingLines.get(work.lineId.toUpperCase()); // CIBGLOBALD-5228
         work.existingLineId = existing == null ? null : existing.Id;
+        // CIBGLOBALD-5228 - an existing line is named as Salesforce has it (products, result maps)
+        if (existing != null) {
+            work.lineId = existing.Line_Id__c;
+        }
         if (unit.get(UNIT_UPDATE_LINE) != false) {
             DMT_Line__c line = new DMT_Line__c();
             String error = buildLine(line, work.lineRow, userIdMap, lineRecordTypeId, existingStatusMap, accountIdByClientCode);
@@ -265,8 +423,20 @@ public without sharing class DMT_BulkImportBatch implements Database.Batchable<O
                 return error;
             }
             line.Id = work.existingLineId;
+            // CIBGLOBALD-5228 - an existing line keeps its Line ID as Salesforce has it (the file may differ in case)
+            if (existing != null) {
+                line.Line_Id__c = existing.Line_Id__c;
+            }
             work.line = line;
             planStatus(work, existing, recordTypeName);
+            // CIBGLOBALD-5228 - the org rules the saved line must pass, checked before the save: a line that breaks one
+            // is rejected alone instead of failing the save of its group
+            String ruleError = lineRuleError(line, existing);
+            if (ruleError != null) {
+                return ruleError;
+            }
+            work.statusChangesOnSave = existing != null && line.Status__c != existing.Status__c; // CIBGLOBALD-5228
+            work.geography = (String) savedValue(line.getPopulatedFieldsAsMap(), existing, 'Booking_Geography__c'); // CIBGLOBALD-5228
         } else if (work.existingLineId == null) {
             return 'The line does not exist in Salesforce and has no line data to create it.';
         }
@@ -280,6 +450,9 @@ public without sharing class DMT_BulkImportBatch implements Database.Batchable<O
             String error = putFileFields(term, row, RLT_FILE_FIELDS, rltFields);
             if (error == null) {
                 error = checkTermDays(term);
+            }
+            if (error == null) {
+                error = termRuleError(term); // CIBGLOBALD-5228
             }
             if (error != null) {
                 return 'Risk Line Term: ' + error;
@@ -303,7 +476,98 @@ public without sharing class DMT_BulkImportBatch implements Database.Batchable<O
         work.recheckReadyToClose = work.line == null && existing != null && existing.Status__c == STATUS_READY_TO_CLOSE
                                    && (work.replaceRlt || work.replaceLpi || !work.deleteRltIds.isEmpty()
                                        || !work.deleteLpiIds.isEmpty());
+        // CIBGLOBALD-5228 - that no-change update also runs the flow DMT_BeforeCreateLine
+        if (work.recheckReadyToClose) {
+            return bookingAnalystError(existing.Booking_Geography__c, existing);
+        }
         return null;
+    }
+
+    /**
+     * @description CIBGLOBALD-5228 - Copies of the validation rules of DMT_Line__c a load can break (Setup > Object Manager
+     * > DMT Line > Validation Rules), on the values the line has once saved (file column if present, else Salesforce):
+     * Dates_In_Line, Name_Line_Test, DMT_Amount_Positive, LastLevelIdBlankWhenAmountFilled and, on an update,
+     * Incorrect_Booking_unit_risk_analyst. Same checks in the LWC preview (bulkImportRules.lineRuleError). Returns the
+     * reason the line is rejected, or null.
+     */
+    private String lineRuleError(DMT_Line__c line, DMT_Line__c existing) {
+        Map<String, Object> populated = line.getPopulatedFieldsAsMap();
+        Date startDate = (Date) savedValue(populated, existing, 'Start_Date__c');
+        Date endDate = (Date) savedValue(populated, existing, 'End_Date__c');
+        if (startDate != null && endDate != null && endDate < startDate) {
+            return 'End_Date__c ' + String.valueOf(endDate) + ' is before Start_Date__c ' + String.valueOf(startDate)
+                   + ' (validation rule Dates_In_Line: the end date must be the same as or later than the start date).';
+        }
+        if ('Line'.equals((String) savedValue(populated, existing, 'Name'))) {
+            return 'Name cannot be Line (validation rule Name_Line_Test).';
+        }
+        Decimal amount = (Decimal) savedValue(populated, existing, 'Amount__c');
+        if (amount != null && amount < 0) {
+            return 'the line amount ' + amount + ' is negative (validation rule DMT_Amount_Positive).';
+        }
+        if (amount != null && recordTypeName != RECORD_TYPE_TREASURY
+            && String.isBlank((String) savedValue(populated, existing, 'DMT_LastLevelId__c'))) {
+            return 'DMT_LastLevelId__c is required when the line has an amount (validation rule LastLevelIdBlankWhenAmountFilled: '
+                   + 'Typology risks can not be empty).';
+        }
+        return existing == null ? null : bookingAnalystError((String) savedValue(populated, existing, 'Booking_Geography__c'), existing);
+    }
+
+    /**
+     * @description CIBGLOBALD-5228 - Copy of the flow DMT_BeforeCreateLine (before save, on update only, decision
+     * Booking_Unit_Risk_Analyst_Correct_Entific) and the validation rule Incorrect_Booking_unit_risk_analyst: the update of
+     * a line with a Booking Unit Risk Analyst is rejected when its Booking_Geography__c differs from the analyst's
+     * DMT_Entific__c (compared as the flow does, case sensitive). Returns the reason, or null.
+     */
+    private static String bookingAnalystError(String geography, DMT_Line__c existing) {
+        if (existing.DMT_Booking_Unit_Risk_Analyst__c == null) {
+            return null;
+        }
+        String entific = existing.DMT_Booking_Unit_Risk_Analyst__r == null ? null : existing.DMT_Booking_Unit_Risk_Analyst__r.DMT_Entific__c;
+        String lineGeography = String.isBlank(geography) ? '' : geography;
+        if (lineGeography.equals(String.isBlank(entific) ? '' : entific)) {
+            return null;
+        }
+        return 'Booking_Geography__c ' + lineGeography + ' differs from the entific ' + entific + ' of the Booking Unit Risk '
+               + 'Analyst of the line (flow DMT_BeforeCreateLine, validation rule Incorrect_Booking_unit_risk_analyst).';
+    }
+
+    /**
+     * @description CIBGLOBALD-5228 - Copies of the validation rules of DMT_Risk_Line_Term__c a load can break:
+     * ValidateCorrectTerms (End Term below Init Term, both numbers) and DMT_Amount_Not_Negative. Same checks in the LWC
+     * preview (bulkImportRules.termRuleError). Returns the reason, or null.
+     */
+    private static String termRuleError(DMT_Risk_Line_Term__c term) {
+        Decimal initDays = decimalOrNull(term.DMT_Init_Term__c);
+        Decimal endDays = decimalOrNull(term.DMT_End_Term__c);
+        if (initDays != null && endDays != null && endDays < initDays) {
+            return 'DMT_End_Term__c ' + term.DMT_End_Term__c + ' is lower than DMT_Init_Term__c ' + term.DMT_Init_Term__c
+                   + ' (validation rule ValidateCorrectTerms).';
+        }
+        if (term.DMT_Amount__c != null && term.DMT_Amount__c < 0) {
+            return 'DMT_Amount__c ' + term.DMT_Amount__c + ' is negative (validation rule DMT_Amount_Not_Negative).';
+        }
+        return null;
+    }
+
+    // CIBGLOBALD-5228 - a picklist text as a number (ISNUMBER of the validation rules), or null
+    private static Decimal decimalOrNull(String value) {
+        if (String.isBlank(value)) {
+            return null;
+        }
+        try {
+            return Decimal.valueOf(value.trim());
+        } catch (TypeException e) {
+            return null;
+        }
+    }
+
+    // CIBGLOBALD-5228 - a field of the line once saved: the value the file wrote, else the line in Salesforce (null for a new line)
+    private static Object savedValue(Map<String, Object> populated, DMT_Line__c existing, String fieldName) {
+        if (populated.containsKey(fieldName)) {
+            return populated.get(fieldName);
+        }
+        return existing == null ? null : existing.get(fieldName);
     }
 
     /**
@@ -400,7 +664,39 @@ public without sharing class DMT_BulkImportBatch implements Database.Batchable<O
         for (Schema.SObjectField field : TERM_DAY_FIELDS) {
             termDayValuesByField.put(field.getDescribe().getName(), new List<String>(termDayValues(field)));
         }
-        return new Map<String, Object>{ 'fieldTypes' => fieldTypes, 'termDays' => termDayValuesByField };
+        // CIBGLOBALD-5228 - the text limits putValue checks: maxLengths (text and picklist columns) and picklistValues
+        // (restricted picklist columns, their active values)
+        Map<String, Object> maxLengths = new Map<String, Object>{
+            UNIT_LINE => textLimits(LINE_FILE_FIELDS, Schema.SObjectType.DMT_Line__c.fields.getMap(), false),
+            UNIT_RLT  => textLimits(RLT_FILE_FIELDS, Schema.SObjectType.DMT_Risk_Line_Term__c.fields.getMap(), false),
+            UNIT_LPI  => textLimits(LPI_FILE_FIELDS, Schema.SObjectType.DMT_Line_Product_Item__c.fields.getMap(), false)
+        };
+        Map<String, Object> picklistValues = new Map<String, Object>{
+            UNIT_LINE => textLimits(LINE_FILE_FIELDS, Schema.SObjectType.DMT_Line__c.fields.getMap(), true),
+            UNIT_RLT  => textLimits(RLT_FILE_FIELDS, Schema.SObjectType.DMT_Risk_Line_Term__c.fields.getMap(), true),
+            UNIT_LPI  => textLimits(LPI_FILE_FIELDS, Schema.SObjectType.DMT_Line_Product_Item__c.fields.getMap(), true)
+        };
+        return new Map<String, Object>{ 'fieldTypes' => fieldTypes, 'termDays' => termDayValuesByField,
+                                        'maxLengths' => maxLengths, 'picklistValues' => picklistValues }; // CIBGLOBALD-5228
+    }
+
+    // CIBGLOBALD-5228 - by field of the list: its active restricted picklist values (picklists = true), else the most
+    // characters it saves (restricted picklists left out: their values are checked instead)
+    private static Map<String, Object> textLimits(List<String> fieldNames, Map<String, Schema.SObjectField> fields, Boolean picklists) {
+        Map<String, Object> limitByField = new Map<String, Object>();
+        for (String fieldName : fieldNames) {
+            Schema.SObjectField field = fields.get(fieldName);
+            if (field == null) {
+                continue;
+            }
+            Map<String, String> values = restrictedValues(field);
+            if (picklists && values != null) {
+                limitByField.put(fieldName, values.values());
+            } else if (!picklists && values == null && maxTextLength(field) != null) {
+                limitByField.put(fieldName, maxTextLength(field));
+            }
+        }
+        return limitByField;
     }
 
     // the type putValue checks for each listed field: date, number or boolean (text fields left out)
@@ -495,13 +791,13 @@ public without sharing class DMT_BulkImportBatch implements Database.Batchable<O
         }
         if (!rltWorks.isEmpty()) {
             for (DMT_Risk_Line_Term__c term : [SELECT Id, DMT_Line__r.Line_Id__c FROM DMT_Risk_Line_Term__c
-                                               WHERE DMT_Line__r.Line_Id__c IN :rltWorks.keySet()]) {
+                                               WHERE DMT_Line__r.Line_Id__c IN :rltWorks.keySet() WITH SYSTEM_MODE]) { // CIBGLOBALD-5228
                 rltWorks.get(term.DMT_Line__r.Line_Id__c).oldChildIds.add(term.Id);
             }
         }
         if (!lpiWorks.isEmpty()) {
             for (DMT_Line_Product_Item__c item : [SELECT Id, Line__r.Line_Id__c FROM DMT_Line_Product_Item__c
-                                                  WHERE Line__r.Line_Id__c IN :lpiWorks.keySet()]) {
+                                                  WHERE Line__r.Line_Id__c IN :lpiWorks.keySet() WITH SYSTEM_MODE]) { // CIBGLOBALD-5228
                 lpiWorks.get(item.Line__r.Line_Id__c).oldChildIds.add(item.Id);
             }
         }
@@ -522,13 +818,13 @@ public without sharing class DMT_BulkImportBatch implements Database.Batchable<O
             if (!work.replaceLpi) for (Id recordId : work.deleteLpiIds) lpiOwner.put(recordId, work);
         }
         if (!rltOwner.isEmpty()) {
-            for (DMT_Risk_Line_Term__c term : [SELECT Id, DMT_Line__c FROM DMT_Risk_Line_Term__c WHERE Id IN :rltOwner.keySet()]) {
+            for (DMT_Risk_Line_Term__c term : [SELECT Id, DMT_Line__c FROM DMT_Risk_Line_Term__c WHERE Id IN :rltOwner.keySet() WITH SYSTEM_MODE]) { // CIBGLOBALD-5228
                 UnitWork work = rltOwner.get(term.Id);
                 if (term.DMT_Line__c == work.existingLineId) work.oldChildIds.add(term.Id);
             }
         }
         if (!lpiOwner.isEmpty()) {
-            for (DMT_Line_Product_Item__c item : [SELECT Id, Line__c FROM DMT_Line_Product_Item__c WHERE Id IN :lpiOwner.keySet()]) {
+            for (DMT_Line_Product_Item__c item : [SELECT Id, Line__c FROM DMT_Line_Product_Item__c WHERE Id IN :lpiOwner.keySet() WITH SYSTEM_MODE]) { // CIBGLOBALD-5228
                 UnitWork work = lpiOwner.get(item.Id);
                 if (item.Line__c == work.existingLineId) work.oldChildIds.add(item.Id);
             }
@@ -540,6 +836,9 @@ public without sharing class DMT_BulkImportBatch implements Database.Batchable<O
      * and its products are saved together or not at all (the old products stay when a line fails).
      */
     private void saveWorks(List<UnitWork> works) {
+        // CIBGLOBALD-5228 - what the save of the whole chunk used: a single line costs about the same (the triggers are
+        // bulkified), so it is the first estimate of the cost of each line saved alone
+        TransactionUse chunkUse = new TransactionUse();
         Savepoint chunkSavepoint = Database.setSavepoint();
         try {
             runDml(works);
@@ -555,7 +854,15 @@ public without sharing class DMT_BulkImportBatch implements Database.Batchable<O
                 return;
             }
         }
+        TransactionUse perLine = chunkUse.used();
         for (UnitWork work : works) {
+            // CIBGLOBALD-5228 - a line that could pass the SOQL / DML / CPU limits is not tried: a limit error cannot be
+            // caught and would fail the whole chunk without a row result
+            if (!perLine.fitsInTransaction()) {
+                addRowError(work.rowNumber, work.lineRow, 'Line_Id__c', 'Name', NOT_TRIED_MESSAGE);
+                continue;
+            }
+            TransactionUse lineUse = new TransactionUse();
             Savepoint lineSavepoint = Database.setSavepoint();
             try {
                 runDml(new List<UnitWork>{ work });
@@ -565,6 +872,49 @@ public without sharing class DMT_BulkImportBatch implements Database.Batchable<O
                 Database.rollback(lineSavepoint);
                 addRowError(work.rowNumber, work.lineRow, 'Line_Id__c', 'Name', dmlMessage(e));
             }
+            perLine = perLine.atLeast(lineUse.used());
+        }
+    }
+
+    /**
+     * @description CIBGLOBALD-5228 - SOQL queries, DML statements and CPU time of the transaction from the moment it
+     * is created (used), or an amount of them (the cost of a save, fitsInTransaction).
+     */
+    @TestVisible
+    private class TransactionUse {
+        Integer queries;
+        Integer dmlStatements;
+        Integer cpuTime;
+
+        TransactionUse() {
+            this(Limits.getQueries(), Limits.getDmlStatements(), Limits.getCpuTime());
+        }
+
+        @TestVisible
+        TransactionUse(Integer queries, Integer dmlStatements, Integer cpuTime) {
+            this.queries       = queries;
+            this.dmlStatements = dmlStatements;
+            this.cpuTime       = cpuTime;
+        }
+
+        // what the transaction used since this was created
+        TransactionUse used() {
+            return new TransactionUse(Limits.getQueries() - queries, Limits.getDmlStatements() - dmlStatements,
+                                      Limits.getCpuTime() - cpuTime);
+        }
+
+        // the larger of the two costs, field by field
+        TransactionUse atLeast(TransactionUse other) {
+            return new TransactionUse(Math.max(queries, other.queries), Math.max(dmlStatements, other.dmlStatements),
+                                      Math.max(cpuTime, other.cpuTime));
+        }
+
+        // true when one more save of this cost stays under the limits of the transaction
+        @TestVisible
+        Boolean fitsInTransaction() {
+            return Limits.getQueries() + queries < Limits.getLimitQueries()
+                && Limits.getDmlStatements() + dmlStatements < Limits.getLimitDmlStatements()
+                && Limits.getCpuTime() + cpuTime < Limits.getLimitCpuTime();
         }
     }
 
@@ -600,10 +950,10 @@ public without sharing class DMT_BulkImportBatch implements Database.Batchable<O
             Database.delete(toDelete, true);
         }
         if (!toInsert.isEmpty()) {
-            insert toInsert;
+            insert as system toInsert; // CIBGLOBALD-5228
         }
         if (!toUpdate.isEmpty()) {
-            update toUpdate;
+            update as system toUpdate; // CIBGLOBALD-5228
         }
     }
 
@@ -667,6 +1017,10 @@ public without sharing class DMT_BulkImportBatch implements Database.Batchable<O
         Boolean stayDraft = false; // UNIT_STAY_DRAFT: no move after the load
         List<Id> deleteRltIds = new List<Id>(); // UNIT_RLT_DELETE
         List<Id> deleteLpiIds = new List<Id>(); // UNIT_LPI_DELETE
+        // CIBGLOBALD-5228 - the save changes the status of the existing line (planStatus: sent to Draft), and the line's
+        // Booking_Geography__c once saved (withoutBrokenTermContinuity)
+        Boolean statusChangesOnSave = false;
+        String geography;
 
         UnitWork(Map<String, Object> unit) {
             stayDraft = unit.get(UNIT_STAY_DRAFT) == true;
@@ -693,7 +1047,7 @@ public without sharing class DMT_BulkImportBatch implements Database.Batchable<O
         if (line.Line_Id__c == null) {
             return 'Line_Id__c is required.';
         }
-        Boolean isNewLine = !existingStatusMap.containsKey(line.Line_Id__c);
+        Boolean isNewLine = !existingStatusMap.containsKey(line.Line_Id__c.toUpperCase()); // CIBGLOBALD-5228
 
         Map<String, Schema.SObjectField> lineFields = Schema.SObjectType.DMT_Line__c.fields.getMap();
         for (String fieldName : LINE_FILE_FIELDS) {
@@ -716,7 +1070,7 @@ public without sharing class DMT_BulkImportBatch implements Database.Batchable<O
         }
 
         // Status__c from the file is ignored: new lines start in Draft, existing ones keep their status.
-        line.Status__c     = isNewLine ? 'Draft' : existingStatusMap.get(line.Line_Id__c);
+        line.Status__c     = isNewLine ? 'Draft' : existingStatusMap.get(line.Line_Id__c.toUpperCase()); // CIBGLOBALD-5228
         line.DMT_Origin__c = 'BulkImport';
 
         // Amount from embedded term column in the lines file → line total amount
@@ -781,7 +1135,7 @@ public without sharing class DMT_BulkImportBatch implements Database.Batchable<O
         }
         for (Account account : [SELECT Id, g_customer_id__c, DES_Group_Code__c, DES_Client_Type__c, RecordType.Name,
                                        RecordType.DeveloperName
-                                FROM Account WHERE g_customer_id__c IN :codes OR DES_Group_Code__c IN :codes]) {
+                                FROM Account WHERE g_customer_id__c IN :codes OR DES_Group_Code__c IN :codes WITH SYSTEM_MODE]) { // CIBGLOBALD-5228
             if (account.DES_Group_Code__c != null && codes.contains(account.DES_Group_Code__c.toUpperCase())
                 && !accountByCode.containsKey(account.DES_Group_Code__c.toUpperCase())) {
                 accountByCode.put(account.DES_Group_Code__c.toUpperCase(), account);
@@ -818,7 +1172,7 @@ public without sharing class DMT_BulkImportBatch implements Database.Batchable<O
         if (fieldType == Schema.DisplayType.DATE) {
             Date dateValue = parseDateValue(value);
             if (dateValue == null) {
-                return 'invalid date ' + value + ' (expected yyyy-mm-dd or dd/mm/yyyy).';
+                return 'invalid date ' + value + ' (expected a date from 01/01/' + DATE_MIN_YEAR + ' to 31/12/' + DATE_MAX_YEAR + ', as yyyy-mm-dd or dd/mm/yyyy).'; // CIBGLOBALD-5228
             }
             record.put(field, dateValue);
         } else if (fieldType == Schema.DisplayType.CURRENCY || fieldType == Schema.DisplayType.DOUBLE
@@ -837,10 +1191,55 @@ public without sharing class DMT_BulkImportBatch implements Database.Batchable<O
             } else {
                 return 'invalid checkbox value ' + value + ' (expected TRUE or FALSE).';
             }
+        } else if (restrictedValues(field) != null) {
+            // CIBGLOBALD-5228 - a restricted picklist saves only one of its active values (written as Salesforce has it)
+            String allowed = restrictedValues(field).get(value.toUpperCase());
+            if (allowed == null) {
+                return 'invalid value ' + value + ' (not a value of its picklist).';
+            }
+            record.put(field, allowed);
         } else {
+            // CIBGLOBALD-5228 - text longer than the field fails the save (a line Name is cut to 50 by DMT_Line_Helper.fillFields)
+            Integer maxLength = maxTextLength(field);
+            if (maxLength != null && value.length() > maxLength) {
+                return 'text of ' + value.length() + ' characters, longer than the ' + maxLength + ' the field holds.';
+            }
             record.put(field, value);
         }
         return null;
+    }
+
+    /**
+     * @description CIBGLOBALD-5228 - The active values of a restricted picklist by value in upper case (describe, cached per
+     * transaction), or null when the field is not a restricted picklist. Also sent to the LWC preview (fileValueRules).
+     */
+    private static Map<String, String> restrictedValues(Schema.SObjectField field) {
+        if (!RESTRICTED_VALUES.containsKey(field)) {
+            Schema.DescribeFieldResult describe = field.getDescribe();
+            Map<String, String> values = null;
+            if (describe.getType() == Schema.DisplayType.PICKLIST && describe.isRestrictedPicklist()) {
+                values = new Map<String, String>();
+                for (Schema.PicklistEntry entry : describe.getPicklistValues()) {
+                    if (entry.isActive()) {
+                        values.put(entry.getValue().toUpperCase(), entry.getValue());
+                    }
+                }
+            }
+            RESTRICTED_VALUES.put(field, values);
+        }
+        return RESTRICTED_VALUES.get(field);
+    }
+
+    // CIBGLOBALD-5228 - the most characters a text or picklist field saves, null when not limited here (line Name: the trigger cuts it)
+    private static Integer maxTextLength(Schema.SObjectField field) {
+        Schema.DescribeFieldResult describe = field.getDescribe();
+        Set<Schema.DisplayType> textTypes = new Set<Schema.DisplayType>{
+            Schema.DisplayType.STRING, Schema.DisplayType.TEXTAREA, Schema.DisplayType.PICKLIST
+        };
+        if (!textTypes.contains(describe.getType()) || field == DMT_Line__c.Name || describe.getLength() <= 0) {
+            return null;
+        }
+        return describe.getLength();
     }
 
     // the owner's user id from whichever owner column the file uses.
@@ -857,16 +1256,17 @@ public without sharing class DMT_BulkImportBatch implements Database.Batchable<O
     // ─── Shared helpers ───────────────────────────────────────────────────────
 
     // one failed row in the progress event's error list (shared by DML failures and rows rejected before the DML).
+    // CIBGLOBALD-5228 - every failed row is kept (no cap) and also goes to the event of its chunk
     private void addRowError(Integer rowNumber, Map<String, Object> row, String idField, String labelField, String message) {
         errorCount++;
-        if (collectedErrors.size() < MAX_ERROR_ENTRIES) {
-            collectedErrors.add(new Map<String, Object>{
-                'row'     => rowNumber,
-                'id'      => str(row, idField),
-                'label'   => str(row, labelField),
-                'message' => message
-            });
-        }
+        Map<String, Object> entry = new Map<String, Object>{
+            'row'     => rowNumber,
+            'id'      => str(row, idField),
+            'label'   => str(row, labelField),
+            'message' => message
+        };
+        collectedErrors.add(entry);
+        chunkErrors.add(entry);
     }
 
     private void publishProgress(String status) {
@@ -891,13 +1291,35 @@ public without sharing class DMT_BulkImportBatch implements Database.Batchable<O
         evt.Success_Count__c = success;
         evt.Error_Count__c  = errors;
 
-        String errJson = JSON.serialize(errorList == null ? new List<Map<String, Object>>() : errorList);
-        evt.Errors_JSON__c = errJson.length() > 131000
-            ? errJson.substring(0, 131000) + '...truncated]'
-            : errJson;
+        evt.Errors_JSON__c = errorsJsonThatFits(errorList); // CIBGLOBALD-5228
 
         publishedEvents.add(evt);
         EventBus.publish(evt);
+    }
+
+    /**
+     * @description CIBGLOBALD-5228 - the error list as JSON that fits Errors_JSON__c, with whole entries only. The list
+     * used to be cut in the middle of an entry: the screen could not read it and showed the failed rows as saved. The
+     * screen also gets the failed rows chunk by chunk and compares them with Error_Count__c.
+     */
+    @TestVisible
+    private static String errorsJsonThatFits(List<Map<String, Object>> errorList) {
+        List<Map<String, Object>> entries = errorList == null ? new List<Map<String, Object>>() : errorList;
+        String errorsJson = JSON.serialize(entries);
+        if (errorsJson.length() <= ERRORS_JSON_MAX) {
+            return errorsJson;
+        }
+        List<Map<String, Object>> kept = new List<Map<String, Object>>();
+        Integer size = 2; // [ ]
+        for (Map<String, Object> entry : entries) {
+            Integer entrySize = JSON.serialize(entry).length() + 1; // with its comma
+            if (size + entrySize > ERRORS_JSON_MAX) {
+                break;
+            }
+            kept.add(entry);
+            size += entrySize;
+        }
+        return JSON.serialize(kept);
     }
 
     private static String str(Map<String, Object> row, String key) {
@@ -907,14 +1329,28 @@ public without sharing class DMT_BulkImportBatch implements Database.Batchable<O
         return String.isEmpty(s) ? null : s;
     }
 
-    // a file date: yyyy-mm-dd (CSV and XLSX cells as read by the LWC) or dd/mm/yyyy; null when invalid.
+    /**
+     * A file date: yyyy-mm-dd (CSV and XLSX cells as read by the LWC) or dd/mm/yyyy; null when invalid.
+     * CIBGLOBALD-5228 - only a real calendar date Salesforce stores (DATE_MIN_YEAR to DATE_MAX_YEAR): 31/12/9999 failed
+     * the save of its whole chunk (FIELD_INTEGRITY_EXCEPTION 'invalid date') and 31/02/2026 was saved as 03/03/2026.
+     * Copy in bulkImportRules.js (isFileDate).
+     */
+    @TestVisible
     private static Date parseDateValue(String s) {
         try {
-            if (s.contains('/')) {
-                List<String> parts = s.split('/');
-                return parts.size() == 3 ? Date.newInstance(Integer.valueOf(parts[2]), Integer.valueOf(parts[1]), Integer.valueOf(parts[0])) : null;
+            List<String> parts = s.contains('/') ? s.split('/') : s.left(10).split('-');
+            if (parts.size() != 3) {
+                return null;
             }
-            return Date.valueOf(s.left(10));
+            Boolean dayFirst = s.contains('/');
+            Integer year = Integer.valueOf(parts[dayFirst ? 2 : 0]);
+            Integer month = Integer.valueOf(parts[1]);
+            Integer day = Integer.valueOf(parts[dayFirst ? 0 : 2]);
+            if (year < DATE_MIN_YEAR || year > DATE_MAX_YEAR || month < 1 || month > 12
+                || day < 1 || day > Date.daysInMonth(year, month)) {
+                return null;
+            }
+            return Date.newInstance(year, month, day);
         } catch (Exception e) {
             return null;
         }

@@ -130,17 +130,69 @@ global without sharing class DMT_ApprovalChangeStep_Handler implements Callable{
         if (parentId == null) {
             return sections;
         }
+        // CIBGLOBALD-5255 - Too many SOQL queries: 101 on Close Task. A section whose lookup is a child
+        // relationship of the parent is read as a subquery of ONE parent query (subqueries count toward the aggregate
+        // query limit, not the 100 SOQL limit); before, each section ran its own query, twice per Close Task.
+        Map<String, String> subqueryByRelationship = new Map<String, String>();
+        Map<String, List<String>> sectionKeysByRelationship = new Map<String, List<String>>();
         for (DMT_ApprovalChangeStep_Helper.ChildSection section : childSectionsByKey.values()) {
             if (section.parentValueField != 'Id') continue;
             if (!fieldMapFromObject.containsKey(section.childObjectApiName)) continue;
 
-            String query = 'SELECT Id, ' + String.join(fieldMapFromObject.get(section.childObjectApiName), ', ')
+            String fieldList = 'Id, ' + String.join(fieldMapFromObject.get(section.childObjectApiName), ', ');
+            String orderBy = String.isBlank(section.orderBy) ? '' : ' ORDER BY ' + section.orderBy;
+            String relationshipName = childRelationshipName(parentId.getSObjectType(), section.childObjectApiName, section.childLookupField); // CIBGLOBALD-5255
+            // CIBGLOBALD-5255 - same relationship and order: the section reuses that subquery
+            String subquery = relationshipName == null ? null : '(SELECT ' + fieldList + ' FROM ' + relationshipName + orderBy + ')';
+            if (subquery != null && (!subqueryByRelationship.containsKey(relationshipName) || subqueryByRelationship.get(relationshipName) == subquery)) {
+                subqueryByRelationship.put(relationshipName, subquery);
+                if (!sectionKeysByRelationship.containsKey(relationshipName)) {
+                    sectionKeysByRelationship.put(relationshipName, new List<String>());
+                }
+                sectionKeysByRelationship.get(relationshipName).add(section.snapshotSectionKey);
+                continue;
+            }
+
+            // CIBGLOBALD-5255 - rows reached through a path (DMT_Risk_Line_Term__r.DMT_Line__c) keep their own query
+            String query = 'SELECT ' + fieldList // CIBGLOBALD-5255
                 + ' FROM ' + section.childObjectApiName
                 + ' WHERE ' + section.childLookupField + ' = :parentId'
-                + (String.isBlank(section.orderBy) ? '' : ' ORDER BY ' + section.orderBy);
+                + ' WITH SYSTEM_MODE' + orderBy; // CIBGLOBALD-5255
             sections.put(section.snapshotSectionKey, Database.query(String.escapeSingleQuotes(query)));
         }
+
+        // CIBGLOBALD-5255 - one query for every direct child section; a FOR loop over each child list
+        // so a long list never fails with 'Aggregate query has too many rows for direct assignment'
+        if (!subqueryByRelationship.isEmpty()) {
+            String parentQuery = 'SELECT Id, ' + String.join(subqueryByRelationship.values(), ', ')
+                + ' FROM ' + parentId.getSObjectType() + ' WHERE Id = :parentId WITH SYSTEM_MODE';
+            List<SObject> parents = Database.query(String.escapeSingleQuotes(parentQuery));
+            for (String relationshipName : sectionKeysByRelationship.keySet()) {
+                List<SObject> rows = new List<SObject>();
+                if (!parents.isEmpty()) {
+                    for (SObject row : parents[0].getSObjects(relationshipName) ?? new List<SObject>()) {
+                        rows.add(row);
+                    }
+                }
+                for (String sectionKey : sectionKeysByRelationship.get(relationshipName)) {
+                    sections.put(sectionKey, rows);
+                }
+            }
+        }
         return sections;
+    }
+
+    // CIBGLOBALD-5255 - child relationship name of parentType for childObjectApiName.lookupField;
+    // null when the lookup is a path or has no relationship name (queryDirectChildSections then queries it alone)
+    private static String childRelationshipName(Schema.SObjectType parentType, String childObjectApiName, String lookupField) {
+        for (Schema.ChildRelationship relationship : parentType.getDescribe().getChildRelationships()) {
+            if (relationship.getRelationshipName() != null
+                    && String.valueOf(relationship.getChildSObject()).equalsIgnoreCase(childObjectApiName)
+                    && String.valueOf(relationship.getField()).equalsIgnoreCase(lookupField)) {
+                return relationship.getRelationshipName();
+            }
+        }
+        return null;
     }
 
     /**
@@ -252,6 +304,16 @@ global without sharing class DMT_ApprovalChangeStep_Handler implements Callable{
                 update task;
             }
 
+            // CIBGLOBALD-4117 - enqueue after the DML above (taskStatus.Id only exists once
+            // inserted/confirmed) and flushed immediately, since nothing here guarantees a caller
+            // downstream ever calls DMT_AsyncOrchestrator.flush() for this call path.
+            /* for (String componentName : resolution.trackedComponentNames) {
+                if (DMT_RendererFactory.isCalloutTrackable(componentName)) {
+                    DMT_AsyncOrchestrator.enqueue(new DMT_CalloutTrackableFreezePayload(taskStatus.Id, lineOrOpportunityRecord.Id, componentName));
+                }
+            }
+            
+            DMT_AsyncOrchestrator.flush(); removed by Daniel Alba - left the comment here to check possible side effects later. (Bruno)*/
     }
     public static Id getApproverViewId(String ownerId, Case relatedCase) {
         // We make all these queries to obtain the items which contains the fields we want to store within the task

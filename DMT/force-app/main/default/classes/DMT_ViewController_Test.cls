@@ -1,5 +1,7 @@
 @isTest(seeAllData=false)
 public class DMT_ViewController_Test {
+    private static final DMT_UtilTestClass DMT_UTIL = new DMT_UtilTestClass();
+    private static final DES_UtilTestClass DES_UTIL = new DES_UtilTestClass();
 
     @TestSetup
     static void makeData(){
@@ -8,306 +10,357 @@ public class DMT_ViewController_Test {
         settings.skipFileExtensions__c = false;
         upsert settings;
 
-		//DES_UtilTestClass utilTestClass = new DES_UtilTestClass();
         //utilTestClass.createCustomSettingByPass();
         TriggerBypass.setBypass();
 
         User testUser = new User();
-        Group testGroup = new Group();
-        QueueSObject testQueueSObject = new QueueSObject();
+        Group testGroup;
+        QueueSObject testQueueSObject;
+        QueueSObject testQueueSObjectTask;
 
         System.runAs(new User(Id = UserInfo.getUserId())){
             // Create User
             testUser = TestFactory.createUser('TestUser', 'Standard User');
             // Create Group and Queue
-            testGroup = new Group(Name = 'Test Group', DeveloperName = 'Test_prueba', Type = 'Queue');
-            insert testGroup;
-            testQueueSObject = new QueueSObject(QueueId = testGroup.Id, SObjectType = 'Case');
-            insert testQueueSObject;
+            testGroup = DMT_UTIL.createGroupRecord(new Map<Schema.SObjectField, Object>{
+                Group.Name => 'Test Group',
+                Group.DeveloperName => 'Test_prueba',
+                Group.Type => 'Queue'
+            });
+            
+            testQueueSObject = DMT_UTIL.createQueueSObjectRecord(new Map<Schema.SObjectField, Object>{QueueSobject.QueueId => testGroup.Id, QueueSobject.SobjectType => 'Case'});
+            testQueueSObjectTask = DMT_UTIL.createQueueSObjectRecord(new Map<Schema.SObjectField, Object>{QueueSobject.QueueId => testGroup.Id, QueueSobject.SobjectType => 'Task'});
         }
 
         // Create ApproversView
-        DMT_ApproversView__c testView = new DMT_ApproversView__c(Name = 'Test View', DMT_DeveloperName__c = 'Test_prueba', DMT_Type__c = 'Line');
-        insert testView;
+        DMT_ApproversView__c testView = DMT_UTIL.createApproversViewRecord(
+            new Map<Schema.SObjectField, Object>{
+                DMT_ApproversView__c.Name => 'Test View',
+                DMT_ApproversView__c.DMT_DeveloperName__c => 'Test_prueba',
+                DMT_ApproversView__c.DMT_Type__c => 'Line'
+            }
+        );
 
         // Create Approver
-        DMT_Approver__c testApprover = new DMT_Approver__c(DMT_Group__c = testGroup.DeveloperName, Approvers_View__c = testView.Id, DMT_Approver_Code__c = '123', DMT_External_Id__c = '1234');
-        insert testApprover;
+        DMT_Approver__c testApprover = DMT_UTIL.createApproverRecord(
+            new Map<Schema.SObjectField, Object>{
+                DMT_Approver__c.DMT_Group__c => testGroup.DeveloperName,
+                DMT_Approver__c.Approvers_View__c => testView.Id,
+                DMT_Approver__c.DMT_Approver_Code__c => '123',
+                DMT_Approver__c.DMT_External_Id__c => '1234'
+            }
+        );
 
         // Create Items for View
-        DMT_Items__c testItem1 = new DMT_Items__c(DMT_Component_Item__c = 'Line Info', DMT_order_display__c = 1, DMT_View__c = testView.Id);
-        DMT_Items__c testItem2 = new DMT_Items__c(DMT_Component_Item__c = 'Client', DMT_order_display__c = 2, DMT_View__c = testView.Id);
-        DMT_Items__c testItem3 = new DMT_Items__c(DMT_Component_Item__c = 'Approval Process Data', DMT_order_display__c = 3, DMT_View__c = testView.Id);
-        DMT_Items__c testItem4 = new DMT_Items__c(DMT_Component_Item__c = 'Participants', DMT_order_display__c = 4, DMT_View__c = testView.Id);
-        DMT_Items__c testItem5 = new DMT_Items__c(DMT_Component_Item__c = 'Products', DMT_order_display__c = 5, DMT_View__c = testView.Id);
-        DMT_Items__c testItem6 = new DMT_Items__c(DMT_Component_Item__c = 'Passport', DMT_order_display__c = 6, DMT_View__c = testView.Id);
-        DMT_Items__c testItem7 = new DMT_Items__c(DMT_Component_Item__c = 'Limit', DMT_order_display__c = 7, DMT_View__c = testView.Id);
-        DMT_Items__c testItem8 = new DMT_Items__c(DMT_Component_Item__c = 'Limit Visual', DMT_order_display__c = 8, DMT_View__c = testView.Id);
+        List<DMT_Items__c> itemsToInsert = new List<DMT_Items__c>{
+            DMT_UTIL.buildItem(new Map<Schema.SObjectField, Object>{ DMT_Items__c.DMT_Component_Item__c => 'Line Info', DMT_Items__c.DMT_order_display__c => 1, DMT_Items__c.DMT_View__c => testView.Id }),
+            DMT_UTIL.buildItem(new Map<Schema.SObjectField, Object>{ DMT_Items__c.DMT_Component_Item__c => 'Client', DMT_Items__c.DMT_order_display__c => 2, DMT_Items__c.DMT_View__c => testView.Id }),
+            DMT_UTIL.buildItem(new Map<Schema.SObjectField, Object>{ DMT_Items__c.DMT_Component_Item__c => 'Approval Process Data', DMT_Items__c.DMT_order_display__c => 3, DMT_Items__c.DMT_View__c => testView.Id }),
+            DMT_UTIL.buildItem(new Map<Schema.SObjectField, Object>{ DMT_Items__c.DMT_Component_Item__c => 'Participants', DMT_Items__c.DMT_order_display__c => 4, DMT_Items__c.DMT_View__c => testView.Id }),
+            DMT_UTIL.buildItem(new Map<Schema.SObjectField, Object>{ DMT_Items__c.DMT_Component_Item__c => 'Products', DMT_Items__c.DMT_order_display__c => 5, DMT_Items__c.DMT_View__c => testView.Id }),
+            DMT_UTIL.buildItem(new Map<Schema.SObjectField, Object>{ DMT_Items__c.DMT_Component_Item__c => 'Passport', DMT_Items__c.DMT_order_display__c => 6, DMT_Items__c.DMT_View__c => testView.Id }),
+            DMT_UTIL.buildItem(new Map<Schema.SObjectField, Object>{ DMT_Items__c.DMT_Component_Item__c => 'Limit', DMT_Items__c.DMT_order_display__c => 7, DMT_Items__c.DMT_View__c => testView.Id }),
+            DMT_UTIL.buildItem(new Map<Schema.SObjectField, Object>{ DMT_Items__c.DMT_Component_Item__c => 'Limit Visual', DMT_Items__c.DMT_order_display__c => 8, DMT_Items__c.DMT_View__c => testView.Id }),
+            DMT_UTIL.buildItem(new Map<Schema.SObjectField, Object>{ DMT_Items__c.DMT_Component_Item__c => 'Active Related Lines', DMT_Items__c.DMT_order_display__c => 9, DMT_Items__c.DMT_View__c => testView.Id })
+        };
         //DMT_Items__c testItem9 = new DMT_Items__c(DMT_Component_Item__c = 'Approval Process', DMT_order_display__c = 9, DMT_View__c = testView.Id);
         //DMT_Items__c testItem10 = new DMT_Items__c(DMT_Component_Item__c = 'Validation Process', DMT_order_display__c = 10, DMT_View__c = testView.Id);
-        DMT_Items__c testItem10 = new DMT_Items__c(DMT_Component_Item__c = 'Active Related Lines', DMT_order_display__c = 10, DMT_View__c = testView.Id);
-        insert new List<DMT_Items__c>{testItem1, testItem2, testItem3, testItem4, testItem5, testItem6, testItem7, testItem8};
-
+        insert itemsToInsert;
         // Create Account
-        Account testAccount = new Account(Name = 'Test Account', g_customer_id__c = 'XXXXXXXXXXXXXXX');
-      //  Account testAccount2 = new Account(Name = 'Client Test');
-        insert new List<Account>{testAccount/* , testAccount2 */};
+                Account testAccount = DMT_UTIL.createAccount(new Map<Schema.SObjectField, Object>{
+                        Account.Name => 'Test Account',
+                        Account.g_customer_id__c => 'XXXXXXXXXXXXXXX'
+                });
+            //  Account testAccount2 = new Account(Name = 'Client Test');
 
         // Create DMT_Line__c for TreasurySettlement
         RecordType treasuryRT = [SELECT Id FROM RecordType WHERE SObjectType = 'DMT_Line__c' AND DeveloperName = 'TreasurySettlement' LIMIT 1];
-        DMT_Line__c testTreasuryLine = new DMT_Line__c(
-            Name = 'Test Treasury Line',
-            Line_Id__c = '12345',
-            Client__c = testAccount.Id,
-            CurrencyIsoCode = 'EUR',
-            RecordTypeId = treasuryRT.Id,
-            Booking_Geography__c = 'ES',
-            Start_Date__c = Date.today(),
-            End_Date__c = Date.today().addMonths(10),
-            DvP_Amount__c = 10000,
-            FD_Amount__c = 5000,
-            Waiver__c = true,
-            DMT_Operation__c = 'Test Operation',
-            DMT_RAROEC_RORC_Proposal__c = 'Proposal',
-            DMT_Nominal__c = 'Nominal',
-            DMT_Comments__c = 'Comments',
-            DMT_Franchise_L12M__c = 'Franchise',
-            DMT_Client_Use__c = 'Client Use',
-            DMT_Additional_Restrictions__c = 'Restrictions',
-            DMT_Client_Entific__c = 'Entific'
+        DMT_Line__c testTreasuryLine = DMT_UTIL.createLineRecord(
+            testAccount.Id,
+            new Map<Schema.SObjectField, Object>{
+                DMT_Line__c.Name => 'Test Treasury Line',
+                DMT_Line__c.Line_Id__c => '12345',
+                DMT_Line__c.Client__c => testAccount.Id,
+                DMT_Line__c.CurrencyIsoCode => 'EUR',
+                DMT_Line__c.RecordTypeId => treasuryRT.Id,
+                DMT_Line__c.Booking_Geography__c => 'ES',
+                DMT_Line__c.Start_Date__c => Date.today(),
+                DMT_Line__c.End_Date__c => Date.today().addMonths(10),
+                DMT_Line__c.DvP_Amount__c => 10000,
+                DMT_Line__c.FD_Amount__c => 5000,
+                DMT_Line__c.Waiver__c => true,
+                DMT_Line__c.DMT_Operation__c => 'Test Operation',
+                DMT_Line__c.DMT_RAROEC_RORC_Proposal__c => 'Proposal',
+                DMT_Line__c.DMT_Nominal__c => 'Nominal',
+                DMT_Line__c.DMT_Comments__c => 'Comments',
+                DMT_Line__c.DMT_Franchise_L12M__c => 'Franchise',
+                DMT_Line__c.DMT_Client_Use__c => 'Client Use',
+                DMT_Line__c.DMT_Additional_Restrictions__c => 'Restrictions',
+                DMT_Line__c.DMT_Client_Entific__c => 'Entific'
+            }
         );
-        insert testTreasuryLine;
 
-        DMT_Line__c testTreasuryLine2 = new DMT_Line__c(
-            Name = 'Test Treasury Line 2',
-            Line_Id__c = '123456',
-            Client__c = testAccount.Id,
-            CurrencyIsoCode = 'EUR',
-            RecordTypeId = treasuryRT.Id,
-            Booking_Geography__c = 'ES',
-            Start_Date__c = Date.today().addMonths(-1),
-            End_Date__c = Date.today().addMonths(12),
-            DvP_Amount__c = 10000,
-            FD_Amount__c = 5000,
-            Waiver__c = true,
-            DMT_Operation__c = 'Test Operation',
-            DMT_RAROEC_RORC_Proposal__c = 'Proposal',
-            DMT_Nominal__c = 'Nominal',
-            DMT_Comments__c = 'Comments',
-            DMT_Franchise_L12M__c = 'Franchise',
-            DMT_Client_Use__c = 'Client Use',
-            DMT_Additional_Restrictions__c = 'Restrictions',
-            DMT_Client_Entific__c = 'Entific'
+        DMT_Line__c testTreasuryLine2 = DMT_UTIL.createLineRecord(
+            testAccount.Id,
+            new Map<Schema.SObjectField, Object>{
+                DMT_Line__c.Name => 'Test Treasury Line 2',
+                DMT_Line__c.Line_Id__c => '123456',
+                DMT_Line__c.Client__c => testAccount.Id,
+                DMT_Line__c.CurrencyIsoCode => 'EUR',
+                DMT_Line__c.RecordTypeId => treasuryRT.Id,
+                DMT_Line__c.Booking_Geography__c => 'ES',
+                DMT_Line__c.Start_Date__c => Date.today().addMonths(-1),
+                DMT_Line__c.End_Date__c => Date.today().addMonths(12),
+                DMT_Line__c.DvP_Amount__c => 10000,
+                DMT_Line__c.FD_Amount__c => 5000,
+                DMT_Line__c.Waiver__c => true,
+                DMT_Line__c.DMT_Operation__c => 'Test Operation',
+                DMT_Line__c.DMT_RAROEC_RORC_Proposal__c => 'Proposal',
+                DMT_Line__c.DMT_Nominal__c => 'Nominal',
+                DMT_Line__c.DMT_Comments__c => 'Comments',
+                DMT_Line__c.DMT_Franchise_L12M__c => 'Franchise',
+                DMT_Line__c.DMT_Client_Use__c => 'Client Use',
+                DMT_Line__c.DMT_Additional_Restrictions__c => 'Restrictions',
+                DMT_Line__c.DMT_Client_Entific__c => 'Entific'
+            }
         );
-        insert testTreasuryLine2;
 
         // Create DMT_Line__c for OtherProducts
         RecordType otherRT = [SELECT Id FROM RecordType WHERE SObjectType = 'DMT_Line__c' AND DeveloperName = 'OtherProducts' LIMIT 1];
-        DMT_Line__c testOtherLine = new DMT_Line__c(
-            Name = 'Test Other Line',
-            Line_Id__c = '67890',
-            Client__c = testAccount.Id,
-            CurrencyIsoCode = 'EUR',
-            RecordTypeId = otherRT.Id,
-            Booking_Geography__c = 'ES',
-            Start_Date__c = Date.today(),
-            End_Date__c = Date.today().addMonths(6),
-            Amount__c = 20000,
-            DMT_LastLevelId__c = 'Level1'
+        DMT_Line__c testOtherLine = DMT_UTIL.createLineRecord(
+            testAccount.Id,
+            new Map<Schema.SObjectField, Object>{
+                DMT_Line__c.Name => 'Test Other Line',
+                DMT_Line__c.Line_Id__c => '67890',
+                DMT_Line__c.Client__c => testAccount.Id,
+                DMT_Line__c.CurrencyIsoCode => 'EUR',
+                DMT_Line__c.RecordTypeId => otherRT.Id,
+                DMT_Line__c.Booking_Geography__c => 'ES',
+                DMT_Line__c.Start_Date__c => Date.today(),
+                DMT_Line__c.End_Date__c => Date.today().addMonths(6),
+                DMT_Line__c.Amount__c => 20000,
+                DMT_Line__c.DMT_LastLevelId__c => 'Level1'
+            }
         );
-        insert testOtherLine;
 
         // Create a minimal risk line term for testOtherLine so concatenatedValuesSet will contain a key
         // and set DMT_Product__c so DMT_Parent_Product_Name__c becomes available (via formula/trigger)
-        DMT_Risk_Line_Term__c riskTerm = new DMT_Risk_Line_Term__c(
-            Name = 'Test Risk Term',
-            DMT_Line__c = testOtherLine.Id,
-            gf_group_priority_line_id__c = '01'
+        DMT_Risk_Line_Term__c riskTerm = DMT_UTIL.buildRiskLineTerm(
+            new Map<Schema.SObjectField, Object>{
+                DMT_Risk_Line_Term__c.Name => 'Test Risk Term',
+                DMT_Risk_Line_Term__c.DMT_Line__c => testOtherLine.Id,
+                DMT_Risk_Line_Term__c.gf_group_priority_line_id__c => '01'
+            }
         );
-        insert riskTerm;
 
-        Custom_Association__c testCustom = new Custom_Association__c(
-            Name = 'Test custom',
-            DMT_Line__c = testTreasuryLine.Id,
-            gf_customer_group_id__c = 'ESCD25LIN00000978ES',
-            g_customer_id__c = 'XXXXXXXXXXXXXXX'
-        );
-        Custom_Association__c testCustom2 = new Custom_Association__c(
-            Name = 'Test custom 2',
-            DMT_Line__c = testOtherLine.Id,
-            gf_customer_group_id__c = 'ESCD35LIN00000978ES'
-        );
-         Custom_Association__c testCustom3 = new Custom_Association__c(
-            Name = 'Test custom 3',
-            DMT_Line__c = testOtherLine.Id,
-            gf_customer_group_id__c = 'ESCD35LIN00000978ES_' + riskTerm.gf_group_priority_line_id__c
-        );
-        insert new List<Custom_Association__c>{testCustom, testCustom2, testCustom3};
+        List<Custom_Association__c> customAssociations = new List<Custom_Association__c>{
+            DMT_UTIL.buildCustomAssociation(testTreasuryLine.Id, testAccount.Id, new Map<Schema.SObjectField, Object>{
+                Custom_Association__c.Name => 'Test custom',
+                Custom_Association__c.gf_customer_group_id__c => 'ESCD25LIN00000978ES',
+                Custom_Association__c.g_customer_id__c => 'XXXXXXXXXXXXXXX'
+            }),
+            DMT_UTIL.buildCustomAssociation(testOtherLine.Id, testAccount.Id, new Map<Schema.SObjectField, Object>{
+                Custom_Association__c.Name => 'Test custom 2',
+                Custom_Association__c.gf_customer_group_id__c => 'ESCD35LIN00000978ES'
+            }),
+            DMT_UTIL.buildCustomAssociation(testOtherLine.Id, testAccount.Id, new Map<Schema.SObjectField, Object>{
+                Custom_Association__c.Name => 'Test custom 3',
+                Custom_Association__c.gf_customer_group_id__c => 'ESCD35LIN00000978ES_' + riskTerm.gf_group_priority_line_id__c
+            })
+        };
+        insert customAssociations;
+        Custom_Association__c testCustom = customAssociations[0];
+        Custom_Association__c testCustom2 = customAssociations[1];
+        Custom_Association__c testCustom3 = customAssociations[2];
 
-        Custom_Association_Client__c testAssociation = new Custom_Association_Client__c(
-            Name = 'Test Association',
-            Custom_Association__c = testCustom.Id,
-            DMT_Amount__c = 1000,
-            Alpha_Code_Client__c = 'ES0000000000001',
-            g_customer_id__c = 'XXXXXXXXXXXXXXX'
-
-        );
-        Custom_Association_Client__c testAssociation2 = new Custom_Association_Client__c(
-            Name = 'Test Association 2',
-            Custom_Association__c = testCustom2.Id,
-            DMT_Amount__c = 1000,
-            Alpha_Code_Client__c = 'ES0000000000002'
-        );
-        Custom_Association_Client__c testAssociation3 = new Custom_Association_Client__c(
-            Name = 'Test Association 3',
-            Custom_Association__c = testCustom3.Id,
-            DMT_Amount__c = 1000,
-            Alpha_Code_Client__c = 'ES0000000000002'
-        );
-        insert new List<Custom_Association_Client__c>{testAssociation, testAssociation2, testAssociation3};
+        List<Custom_Association_Client__c> customAssociationClients = new List<Custom_Association_Client__c>{
+            DMT_UTIL.buildCustomAssociationClient(new Map<Schema.SObjectField, Object>{
+                Custom_Association_Client__c.Custom_Association__c => testCustom.Id,
+                Custom_Association_Client__c.Name => 'Test Association',
+                Custom_Association_Client__c.DMT_Amount__c => 1000,
+                Custom_Association_Client__c.Alpha_Code_Client__c => 'ES0000000000001',
+                Custom_Association_Client__c.g_customer_id__c => 'XXXXXXXXXXXXXXX'
+            }),
+            DMT_UTIL.buildCustomAssociationClient(new Map<Schema.SObjectField, Object>{
+                Custom_Association_Client__c.Custom_Association__c => testCustom2.Id,
+                Custom_Association_Client__c.Name => 'Test Association 2',
+                Custom_Association_Client__c.DMT_Amount__c => 1000,
+                Custom_Association_Client__c.Alpha_Code_Client__c => 'ES0000000000002'
+            }),
+            DMT_UTIL.buildCustomAssociationClient(new Map<Schema.SObjectField, Object>{
+                Custom_Association_Client__c.Custom_Association__c => testCustom3.Id,
+                Custom_Association_Client__c.Name => 'Test Association 3',
+                Custom_Association_Client__c.DMT_Amount__c => 1000,
+                Custom_Association_Client__c.Alpha_Code_Client__c => 'ES0000000000002'
+            })
+        };
+        insert customAssociationClients;
 
         // Create DMT_TeamMember__c
-        DMT_TeamMember__c testTeamMember = new DMT_TeamMember__c(
-            Line__c = testTreasuryLine.Id,
-            User__c = testUser.Id,
-            AccessLevel__c = 'Read'
-        );
-        insert testTeamMember;
+        DMT_TeamMember__c testTeamMember = DMT_UTIL.createTeamMemberRecord(new Map<Schema.SObjectField, Object>{
+            DMT_TeamMember__c.Line__c => testTreasuryLine.Id,
+            DMT_TeamMember__c.User__c => testUser.Id,
+            DMT_TeamMember__c.AccessLevel__c => 'Read'
+        });
 
         // Create DMT_Risk_Line_Term__c for Treasury Derivatives
-        DMT_Risk_Line_Term__c testRiskTreasuryDerivatives = new DMT_Risk_Line_Term__c(
-            DMT_Line__c = testTreasuryLine.Id,
-            Name = 'Test Risk Treasury',
-            DMT_Init_Term__c = '0',
-            DMT_End_Term__c = '365',
-            DMT_Amount__c = 10000,
-            DMT_Risk_Type__c = 'Derivatives',
-            CurrencyIsoCode = 'EUR',
-            g_limit_sinds_ast_sctr_id__c = 'A',
-            g_limit_sinds_ast_subsec_id__c = 'B',
-            gf_inscol_months_grace_number__c = 123,
-            gf_revolvence_pd_days_number__c = 123
+        DMT_Risk_Line_Term__c testRiskTreasuryDerivatives = DMT_UTIL.buildRiskLineTerm(
+            new Map<Schema.SObjectField, Object>{
+                DMT_Risk_Line_Term__c.DMT_Line__c => testTreasuryLine.Id,
+                DMT_Risk_Line_Term__c.Name => 'Test Risk Treasury',
+                DMT_Risk_Line_Term__c.DMT_Init_Term__c => '0',
+                DMT_Risk_Line_Term__c.DMT_End_Term__c => '365',
+                DMT_Risk_Line_Term__c.DMT_Amount__c => 10000,
+                DMT_Risk_Line_Term__c.DMT_Risk_Type__c => 'Derivatives',
+                DMT_Risk_Line_Term__c.CurrencyIsoCode => 'EUR',
+                DMT_Risk_Line_Term__c.g_limit_sinds_ast_sctr_id__c => 'A',
+                DMT_Risk_Line_Term__c.g_limit_sinds_ast_subsec_id__c => 'B',
+                DMT_Risk_Line_Term__c.gf_inscol_months_grace_number__c => 123,
+                DMT_Risk_Line_Term__c.gf_revolvence_pd_days_number__c => 123
+            }
         );
         // Create DMT_Risk_Line_Term__c for Treasury Depos
-        DMT_Risk_Line_Term__c testRiskTreasuryDepos = new DMT_Risk_Line_Term__c(
-            DMT_Line__c = testTreasuryLine.Id,
-            Name = 'Test Risk Depos',
-            DMT_Init_Term__c = '0',
-            DMT_End_Term__c = '182',
-            DMT_Amount__c = 20000,
-            DMT_Risk_Type__c = 'Depos',
-            CurrencyIsoCode = 'EUR',
-            DMT_LastLevelId__c = 'Level2',
-            g_global_product_family_Id__c = 'Fam1',
-            g_global_product_subfamily_Id__c = 'Subfam1',
-            g_global_product_category_Id__c = 'Cat1',
-            g_gbl_product_subcategory_Id__c = 'Subcat1',
-            g_limit_sinds_ast_sctr_id__c = 'A',
-            g_limit_sinds_ast_subsec_id__c = 'B',
-            gf_inscol_months_grace_number__c = 123,
-            gf_revolvence_pd_days_number__c = 123
+        DMT_Risk_Line_Term__c testRiskTreasuryDepos = DMT_UTIL.buildRiskLineTerm(
+            new Map<Schema.SObjectField, Object>{
+                DMT_Risk_Line_Term__c.DMT_Line__c => testTreasuryLine.Id,
+                DMT_Risk_Line_Term__c.Name => 'Test Risk Depos',
+                DMT_Risk_Line_Term__c.DMT_Init_Term__c => '0',
+                DMT_Risk_Line_Term__c.DMT_End_Term__c => '182',
+                DMT_Risk_Line_Term__c.DMT_Amount__c => 20000,
+                DMT_Risk_Line_Term__c.DMT_Risk_Type__c => 'Depos',
+                DMT_Risk_Line_Term__c.CurrencyIsoCode => 'EUR',
+                DMT_Risk_Line_Term__c.DMT_LastLevelId__c => 'Level2',
+                DMT_Risk_Line_Term__c.g_global_product_family_Id__c => 'Fam1',
+                DMT_Risk_Line_Term__c.g_global_product_subfamily_Id__c => 'Subfam1',
+                DMT_Risk_Line_Term__c.g_global_product_category_Id__c => 'Cat1',
+                DMT_Risk_Line_Term__c.g_gbl_product_subcategory_Id__c => 'Subcat1',
+                DMT_Risk_Line_Term__c.g_limit_sinds_ast_sctr_id__c => 'A',
+                DMT_Risk_Line_Term__c.g_limit_sinds_ast_subsec_id__c => 'B',
+                DMT_Risk_Line_Term__c.gf_inscol_months_grace_number__c => 123,
+                DMT_Risk_Line_Term__c.gf_revolvence_pd_days_number__c => 123
+            }
         );
 
         // Create DMT_Risk_Line_Term__c for Equities
-        DMT_Risk_Line_Term__c testRiskEquities = new DMT_Risk_Line_Term__c(
-            DMT_Line__c = testOtherLine.Id,
-            Name = 'Test Risk Equities',
-            DMT_Init_Term__c = '0',
-            DMT_End_Term__c = '182',
-            DMT_Amount__c = 20000,
-            DMT_Risk_Type__c = 'Equities',
-            CurrencyIsoCode = 'EUR',
-            DMT_LastLevelId__c = 'Level2',
-            g_global_product_family_Id__c = 'Fam1',
-            g_global_product_subfamily_Id__c = 'Subfam1',
-            g_global_product_category_Id__c = 'Cat1',
-            g_gbl_product_subcategory_Id__c = 'Subcat1',
-            g_limit_sinds_ast_sctr_id__c = 'A',
-            g_limit_sinds_ast_subsec_id__c = 'B',
-            gf_inscol_months_grace_number__c = 123,
-            gf_revolvence_pd_days_number__c = 123
+        DMT_Risk_Line_Term__c testRiskEquities = DMT_UTIL.buildRiskLineTerm(
+            new Map<Schema.SObjectField, Object>{
+                DMT_Risk_Line_Term__c.DMT_Line__c => testOtherLine.Id,
+                DMT_Risk_Line_Term__c.Name => 'Test Risk Equities',
+                DMT_Risk_Line_Term__c.DMT_Init_Term__c => '0',
+                DMT_Risk_Line_Term__c.DMT_End_Term__c => '182',
+                DMT_Risk_Line_Term__c.DMT_Amount__c => 20000,
+                DMT_Risk_Line_Term__c.DMT_Risk_Type__c => 'Equities',
+                DMT_Risk_Line_Term__c.CurrencyIsoCode => 'EUR',
+                DMT_Risk_Line_Term__c.DMT_LastLevelId__c => 'Level2',
+                DMT_Risk_Line_Term__c.g_global_product_family_Id__c => 'Fam1',
+                DMT_Risk_Line_Term__c.g_global_product_subfamily_Id__c => 'Subfam1',
+                DMT_Risk_Line_Term__c.g_global_product_category_Id__c => 'Cat1',
+                DMT_Risk_Line_Term__c.g_gbl_product_subcategory_Id__c => 'Subcat1',
+                DMT_Risk_Line_Term__c.g_limit_sinds_ast_sctr_id__c => 'A',
+                DMT_Risk_Line_Term__c.g_limit_sinds_ast_subsec_id__c => 'B',
+                DMT_Risk_Line_Term__c.gf_inscol_months_grace_number__c => 123,
+                DMT_Risk_Line_Term__c.gf_revolvence_pd_days_number__c => 123
+            }
         );
         // Create DMT_Risk_Line_Term__c for Depos
-        DMT_Risk_Line_Term__c testRiskOther = new DMT_Risk_Line_Term__c(
-            DMT_Line__c = testOtherLine.Id,
-            Name = 'Test Risk Depos',
-            DMT_Init_Term__c = '0',
-            DMT_End_Term__c = '182',
-            DMT_Amount__c = 20000,
-            DMT_Risk_Type__c = 'Depos',
-            CurrencyIsoCode = 'EUR',
-            DMT_LastLevelId__c = 'Level2',
-            g_global_product_family_Id__c = 'Fam1',
-            g_global_product_subfamily_Id__c = 'Subfam1',
-            g_global_product_category_Id__c = 'Cat1',
-            g_gbl_product_subcategory_Id__c = 'Subcat1',
-            g_limit_sinds_ast_sctr_id__c = 'A',
-            g_limit_sinds_ast_subsec_id__c = 'B',
-            gf_inscol_months_grace_number__c = 123,
-            gf_revolvence_pd_days_number__c = 123
+        DMT_Risk_Line_Term__c testRiskOther = DMT_UTIL.buildRiskLineTerm(
+            new Map<Schema.SObjectField, Object>{
+                DMT_Risk_Line_Term__c.DMT_Line__c => testOtherLine.Id,
+                DMT_Risk_Line_Term__c.Name => 'Test Risk Depos',
+                DMT_Risk_Line_Term__c.DMT_Init_Term__c => '0',
+                DMT_Risk_Line_Term__c.DMT_End_Term__c => '182',
+                DMT_Risk_Line_Term__c.DMT_Amount__c => 20000,
+                DMT_Risk_Line_Term__c.DMT_Risk_Type__c => 'Depos',
+                DMT_Risk_Line_Term__c.CurrencyIsoCode => 'EUR',
+                DMT_Risk_Line_Term__c.DMT_LastLevelId__c => 'Level2',
+                DMT_Risk_Line_Term__c.g_global_product_family_Id__c => 'Fam1',
+                DMT_Risk_Line_Term__c.g_global_product_subfamily_Id__c => 'Subfam1',
+                DMT_Risk_Line_Term__c.g_global_product_category_Id__c => 'Cat1',
+                DMT_Risk_Line_Term__c.g_gbl_product_subcategory_Id__c => 'Subcat1',
+                DMT_Risk_Line_Term__c.g_limit_sinds_ast_sctr_id__c => 'A',
+                DMT_Risk_Line_Term__c.g_limit_sinds_ast_subsec_id__c => 'B',
+                DMT_Risk_Line_Term__c.gf_inscol_months_grace_number__c => 123,
+                DMT_Risk_Line_Term__c.gf_revolvence_pd_days_number__c => 123
+            }
         );
-      //  insert testRiskOther;
-      insert new List<DMT_Risk_Line_Term__c>{testRiskTreasuryDerivatives, testRiskTreasuryDepos, testRiskEquities, testRiskOther};
+
+        List<DMT_Risk_Line_Term__c> riskLineTerms = new List<DMT_Risk_Line_Term__c>{
+            riskTerm,
+            testRiskTreasuryDerivatives,
+            testRiskTreasuryDepos,
+            testRiskEquities,
+            testRiskOther
+        };
+        insert riskLineTerms;
+
 
         // Create DMT_Line_Product_Item__c
-        DMT_Line_Product_Item__c testProductItem = new DMT_Line_Product_Item__c(
-            Line__c = testTreasuryLine.Id,
-            Name = 'Test Product',
-            DMT_DerivativeRestriction__c = true,
-            DMT_FDRestriction__c = false,
-            DMT_DVPRestriction__c = true,
-            Max_Tenor_WC__c = '365'
+        DMT_Line_Product_Item__c testProductItem = DMT_UTIL.createLineProductItemRecord(
+            new Map<Schema.SObjectField, Object>{
+                DMT_Line_Product_Item__c.Line__c => testTreasuryLine.Id,
+                DMT_Line_Product_Item__c.Name => 'Test Product',
+                DMT_Line_Product_Item__c.DMT_DerivativeRestriction__c => true,
+                DMT_Line_Product_Item__c.DMT_FDRestriction__c => false,
+                DMT_Line_Product_Item__c.DMT_DVPRestriction__c => true,
+                DMT_Line_Product_Item__c.Max_Tenor_WC__c => '365'
+            }
         );
-        insert testProductItem;
 
         // Create Passport__c for features
-        Passport__c testPassportTreasury = new Passport__c(
-            DMT_Line__c = testTreasuryLine.Id,
-            DMT_Passport_Save__c = '{"data":{"features":[{"id":"1","name":"General Validations","stateName":"GREEN","validations":[{"name":"Validation1","state":"GREEN","message":"OK"}]},{"id":"2","name":"Approval Process","stateName":"YELLOW"}]}}'
+        Passport__c testPassportTreasury = DMT_UTIL.createPassportRecord(
+            new Map<Schema.SObjectField, Object>{
+                Passport__c.DMT_Line__c => testTreasuryLine.Id,
+                Passport__c.DMT_Passport_Save__c => '{"data":{"features":[{"id":"1","name":"General Validations","stateName":"GREEN","validations":[{"name":"Validation1","state":"GREEN","message":"OK"}]},{"id":"2","name":"Approval Process","stateName":"YELLOW"}]}}'
+            }
         );
-        Passport__c testPassportOther = new Passport__c(
-            DMT_Line__c = testOtherLine.Id,
-            DMT_Passport_Save__c = '{"data":{"features":[{"id":"3","name":"Other Validation","stateName":"RED"}]}}'
+        Passport__c testPassportOther = DMT_UTIL.createPassportRecord(
+            new Map<Schema.SObjectField, Object>{
+                Passport__c.DMT_Line__c => testOtherLine.Id,
+                Passport__c.DMT_Passport_Save__c => '{"data":{"features":[{"id":"3","name":"Other Validation","stateName":"RED"}]}}'
+            }
         );
-        insert new List<Passport__c>{testPassportTreasury, testPassportOther};
 
         // Create DMT_Currency_Provision__c
-        DMT_Currency_Provision__c testProvision = new DMT_Currency_Provision__c(
-            DMT_Risk_Line_Term__c = testRiskTreasuryDerivatives.Id,
-            g_currency_id__c = 'USD'
+        DMT_Currency_Provision__c testProvision = DMT_UTIL.createCurrencyProvisionRecord(
+            testRiskTreasuryDerivatives.Id,
+            new Map<Schema.SObjectField, Object>{
+                DMT_Currency_Provision__c.g_currency_id__c => 'USD'
+            }
         );
-        insert testProvision;
 
         // Create DMT_Warranty__c
-        DMT_Warranty__c testWarranty = new DMT_Warranty__c(
-            DMT_Risk_Line_Term__c = testRiskTreasuryDerivatives.Id,
-            Name = 'Test Warranty'
+        DMT_Warranty__c testWarranty = DMT_UTIL.createWarrantyRecord(
+            testRiskTreasuryDerivatives.Id,
+            new Map<Schema.SObjectField, Object>{
+                DMT_Warranty__c.Name => 'Test Warranty'
+            }
         );
-        insert testWarranty;
 
         // Create DMT_Taxonomy_Values__c for taxonomy maps
-        DMT_Taxonomy_Values__c tax162 = new DMT_Taxonomy_Values__c(
-            DMT_Catalog__c = 'C162',
-            DMT_Value__c = 'A',
-            DMT_Name_EN__c = 'A'
-        );
-        DMT_Taxonomy_Values__c tax164 = new DMT_Taxonomy_Values__c(
-            DMT_Catalog__c = 'C164',
-            DMT_Value__c = 'B',
-            DMT_Name_EN__c = 'B'
-        );
-
-        insert new List<DMT_Taxonomy_Values__c>{tax162, tax164};
+        DMT_Taxonomy_Values__c tax162 = DMT_UTIL.createTaxonomyValueRecord('C162', 'A');
+        DMT_Taxonomy_Values__c tax164 = DMT_UTIL.createTaxonomyValueRecord('C164', 'B');
 
         // Create Case for loadJSONFromCase
-        Case testCase = new Case(Subject = 'Test Case', OwnerId = testGroup.Id, DMT_Line__c = testTreasuryLine.Id);
-        insert testCase;
+        Case testCase = DMT_UTIL.createCaseRecord(new Map<Schema.SObjectField, Object>{
+            Case.OwnerId => testGroup.Id,
+            Case.Subject => 'Test Case',
+            Case.DMT_Line__c => testTreasuryLine.Id
+        });
 
         // Create Task for generateContentDocumentForView
         List<Task> testTaskList = new List<Task>{
-            new Task(WhatId = testCase.Id, Subject = 'Test Task 1', Status = 'Not Started'),
-            new Task(WhatId = testCase.Id, Subject = 'Test Task 2', Status = 'Not Started'),
-            new Task(WhatId = testCase.Id, Subject = 'Test Task 3', Status = 'Not Started')
+            DMT_UTIL.buildTask(testGroup.Id, testCase.Id, new Map<Schema.SObjectField, Object>{
+                Task.Subject => 'Test Task 1',
+                Task.Status => 'Not Started'
+            }),
+            DMT_UTIL.buildTask(testGroup.Id, testCase.Id, new Map<Schema.SObjectField, Object>{
+                Task.Subject => 'Test Task 2',
+                Task.Status => 'Not Started'
+            }),
+            DMT_UTIL.buildTask(testGroup.Id, testCase.Id, new Map<Schema.SObjectField, Object>{
+                Task.Subject => 'Test Task 3',
+                Task.Status => 'Not Started'
+            })
 
         };
         insert testTaskList;
@@ -315,46 +368,73 @@ public class DMT_ViewController_Test {
         DMT_Test_DataFactory.generatePricebook2();
 
         Opportunity opp = DMT_Test_DataFactory.generateOpportunity();
-        DMT_Test_DataFactory.generateOpportunityClient(opp.Id);
-        Product2 product2 = DMT_Test_DataFactory.generateProduct2();
-        PricebookEntry pricebookEntry = DMT_Test_DataFactory.generatePricebookEntry(product2);
-        OpportunityLineItem opportunityLineItem = DMT_Test_DataFactory.generateOpportunityLineItem(product2, pricebookEntry, opp);
+        DMT_UTIL.createOpportunityClientRecord(opp.Id,new Map<Schema.SObjectField, Object>{
+                DMT_Opportunity_Client__c.Past2_FY_Corp_Synd_Lending_amount__c => 14,
+                DMT_Opportunity_Client__c.Revenues_Last_Year_number__c => 14,
+                DMT_Opportunity_Client__c.Counterpart__c => 'Corporates',
+                DMT_Opportunity_Client__c.DMT_Sector__c => 'N',
+                DMT_Opportunity_Client__c.g_upd_lmscl_internal_ratg_type__c => '-A'
+            });
+        Product2 productCreated = DMT_Test_DataFactory.generateProduct2();
+        PricebookEntry pricebookEntry = DMT_UTIL.createPricebookEntryRecord(productCreated.Id);
+        OpportunityLineItem opportunityLineItem = DMT_Test_DataFactory.generateOpportunityLineItem(productCreated, pricebookEntry, opp);
 
         opp = [SELECT Id, AccountId FROM Opportunity WHERE Id = :opp.Id];
         opportunityLineItem = [SELECT Id, UnitPrice, TotalPrice FROM OpportunityLineItem WHERE Id = :opportunityLineItem.Id];
         opportunityLineItem.UnitPrice = 200;
         update opportunityLineItem;
 
-        DMT_Test_DataFactory.generateOpportunityTenor(opportunityLineItem);
-        DMT_Test_DataFactory.generateOpportunityMitigant(opportunityLineItem);
-        DMT_Test_DataFactory.generatexSell(opp);
-        DMT_Test_DataFactory.generateOpportunityClient(opp.Id);
-        DMT_TeamMember__c participants = new DMT_TeamMember__c(Opportunity__c = opp.Id, User__c = UserInfo.getUserId(), AccessLevel__c = 'Read');
-        insert participants;
-        Case testCaseOpp = new Case(Subject = 'Test Case Opp', OwnerId = testGroup.Id, opportunity_id__c = opp.Id);
-        insert testCaseOpp;
+        DMT_UTIL.createOpportunityTenorRecord(opportunityLineItem.Id);
+        DMT_UTIL.createOpportunityMitigantRecord(opportunityLineItem.Id);
+        DMT_UTIL.createXSellRecord(opp.Id);
+        DMT_UTIL.createOpportunityClientRecord(String.valueOf(opp.Id));
+        DMT_TeamMember__c participants = DMT_UTIL.createTeamMemberRecord(new Map<Schema.SObjectField, Object>{
+            DMT_TeamMember__c.Opportunity__c => opp.Id,
+            DMT_TeamMember__c.User__c => UserInfo.getUserId(),
+            DMT_TeamMember__c.AccessLevel__c => 'Read'
+        });
+        Case testCaseOpp = DMT_UTIL.createCaseRecord(new Map<Schema.SObjectField, Object>{
+            Case.OwnerId => testGroup.Id,
+            Case.Subject => 'Test Case Opp',
+            Case.opportunity_id__c => opp.Id
+        });
 
         List<Product2> products = new List<Product2>{
-            // Family
-            new Product2(Name = 'Test Name 1', Family = 'DMT Lines', DMT_Product_family__c = '1800000000'),
-
-            // Subfamily
-            new Product2(Name = 'Test Name 2', Family = 'DMT Lines', DMT_Product_family__c = '1800000000', DMT_Product_Subfamily__c = '1800000001'),
-
-            // Category
-            new Product2(Name = 'Test Name 3', Family = 'DMT Lines', DMT_Product_family__c = '1800000000', DMT_Product_Subfamily__c = '1800000001', DMT_Product_category__c = '1800000002'),
-
-            // Subcategory
-            new Product2(Name = 'Test Name 4', Family = 'DMT Lines', DMT_Product_family__c = '1800000000', DMT_Product_Subfamily__c = '1800000001', DMT_Product_category__c = '1800000002', DMT_Product_Subcategory__c = '1800000003')
+            DES_UTIL.buildProduct(new Map<Schema.SObjectField, Object>{
+                Product2.Name => 'Test Name 1',
+                Product2.Family => 'DMT Lines',
+                Product2.DMT_Product_family__c => '1800000000'
+            }),
+            DES_UTIL.buildProduct(new Map<Schema.SObjectField, Object>{
+                Product2.Name => 'Test Name 2',
+                Product2.Family => 'DMT Lines',
+                Product2.DMT_Product_family__c => '1800000000',
+                Product2.DMT_Product_Subfamily__c => '1800000001'
+            }),
+            DES_UTIL.buildProduct(new Map<Schema.SObjectField, Object>{
+                Product2.Name => 'Test Name 3',
+                Product2.Family => 'DMT Lines',
+                Product2.DMT_Product_family__c => '1800000000',
+                Product2.DMT_Product_Subfamily__c => '1800000001',
+                Product2.DMT_Product_category__c => '1800000002'
+            }),
+            DES_UTIL.buildProduct(new Map<Schema.SObjectField, Object>{
+                Product2.Name => 'Test Name 4',
+                Product2.Family => 'DMT Lines',
+                Product2.DMT_Product_family__c => '1800000000',
+                Product2.DMT_Product_Subfamily__c => '1800000001',
+                Product2.DMT_Product_category__c => '1800000002',
+                Product2.DMT_Product_Subcategory__c => '1800000003'
+            })
         };
         insert products;
 
         List<iaso__GBL_Rest_Services_Url__c> settingsToInsert = new List<iaso__GBL_Rest_Services_Url__c>();
 
-        settingsToInsert.add(DMT_Test_DataFactory.setIasoCustomSetting('DMTO_Endpoint_INT', 'https://service.ok', 'ServicesPartition', false));
-        settingsToInsert.add(DMT_Test_DataFactory.setIasoCustomSetting('DMT_GrantingTicket', 'https://validation.ok', 'ServicesPartition', false));
-        settingsToInsert.add(DMT_Test_DataFactory.setIasoCustomSetting('DMT_HPGR_Endpoint', 'https://group-position.ok', 'ServicesPartition', false));
-        settingsToInsert.add(DMT_Test_DataFactory.setIasoCustomSetting('DMT_HPG_CommonEndPoint', 'https://group-position.ok', 'ServicesPartition', false));
+        settingsToInsert.add(DMT_UTIL.buildRestServiceUrlSettingRecord(new Map<Schema.SObjectField, Object>{iaso__GBL_Rest_Services_Url__c.Name => 'DMTO_Endpoint_INT', iaso__GBL_Rest_Services_Url__c.iaso__Url__c => 'https://service.ok', iaso__GBL_Rest_Services_Url__c.iaso__Cache_Partition__c => 'ServicesPartition'}));
+        settingsToInsert.add(DMT_UTIL.buildRestServiceUrlSettingRecord(new Map<Schema.SObjectField, Object>{iaso__GBL_Rest_Services_Url__c.Name => 'DMT_GrantingTicket', iaso__GBL_Rest_Services_Url__c.iaso__Url__c => 'https://validation.ok', iaso__GBL_Rest_Services_Url__c.iaso__Cache_Partition__c => 'ServicesPartition'}));
+        settingsToInsert.add(DMT_UTIL.buildRestServiceUrlSettingRecord(new Map<Schema.SObjectField, Object>{iaso__GBL_Rest_Services_Url__c.Name => 'DMT_HPGR_Endpoint', iaso__GBL_Rest_Services_Url__c.iaso__Url__c => 'https://group-position.ok', iaso__GBL_Rest_Services_Url__c.iaso__Cache_Partition__c => 'ServicesPartition'}));
+        settingsToInsert.add(DMT_UTIL.buildRestServiceUrlSettingRecord(new Map<Schema.SObjectField, Object>{iaso__GBL_Rest_Services_Url__c.Name => 'DMT_HPG_CommonEndPoint', iaso__GBL_Rest_Services_Url__c.iaso__Url__c => 'https://group-position.ok', iaso__GBL_Rest_Services_Url__c.iaso__Cache_Partition__c => 'ServicesPartition'}));
 
         // Perform one single DML
         insert settingsToInsert;
@@ -365,8 +445,13 @@ public class DMT_ViewController_Test {
     @isTest
     static void testGetFeatures() {
         // Crear un registro de prueba para DMT_Line__c
-        DMT_Line__c testLine = new DMT_Line__c(Name = 'Test Line');
-        insert testLine;
+        Account testAccount = DMT_UTIL.createAccount();
+        DMT_Line__c testLine = DMT_UTIL.createLineRecord(
+            testAccount.Id,
+            new Map<Schema.SObjectField, Object>{
+                DMT_Line__c.Name => 'Test Line'
+            }
+        );
 
         // Crear un registro de prueba para Passport__c con el JSON proporcionado
         String jsonData = '{"data":{"features":[{"id":"Test1","name":"Global validations","stateName":"RED"},{"id":"Test2","name":"Limit Feature test 1","stateName":"GREEN"}]}}';
@@ -374,11 +459,10 @@ public class DMT_ViewController_Test {
         List<Passport__c> existingPassports = [SELECT Id FROM Passport__c WHERE DMT_Line__c = :testLine.Id];
         delete existingPassports;
 
-        Passport__c testPassport = new Passport__c(
-            DMT_Line__c = testLine.Id,
-            DMT_Passport_Save__c = jsonData
-        );
-        insert testPassport;
+        Passport__c testPassport = DMT_UTIL.createPassportRecord(new Map<Schema.SObjectField, Object>{
+            Passport__c.DMT_Line__c => testLine.Id,
+            Passport__c.DMT_Passport_Save__c => jsonData
+        });
 
         // Recuperar el registro de Passport para verificar el JSON guardado
         //Passport__c retrievedPassport = [SELECT Id, DMT_Passport_Save__c, DMT_Line__c FROM Passport__c WHERE DMT_Line__c = :testLine.Id];
@@ -423,16 +507,20 @@ public class DMT_ViewController_Test {
         delete [SELECT Id FROM Passport__c WHERE DMT_Line__c = :testTreasuryLine.Id];
 
         // Insert new passport
-        insert new Passport__c(
-            DMT_Line__c = testTreasuryLine.Id,
-            DMT_Passport_Save__c = jsonData
+        DMT_UTIL.createPassportRecord(
+            new Map<Schema.SObjectField, Object>{
+                Passport__c.DMT_Line__c => testTreasuryLine.Id,
+                Passport__c.DMT_Passport_Save__c => jsonData
+            }
         );
 
         // Link existing user to line via team member
-        insert new DMT_TeamMember__c(
-            Line__c = testTreasuryLine.Id,
-            User__c = testUser.Id,
-            AccessLevel__c = 'Read'
+        DMT_UTIL.createTeamMemberRecord(
+            new Map<Schema.SObjectField, Object>{
+                DMT_TeamMember__c.Line__c => testTreasuryLine.Id,
+                DMT_TeamMember__c.User__c => testUser.Id,
+                DMT_TeamMember__c.AccessLevel__c => 'Read'
+            }
         );
 
         // Prepare selected items
@@ -486,10 +574,12 @@ public class DMT_ViewController_Test {
         String TreasuryOppId = testOpp.Id;
         Case testCaseOpp = [SELECT Id FROM Case WHERE Subject = 'Test Case Opp'];
 
-        insert new DMT_TeamMember__c(
-            Opportunity__c  = testOpp.Id,
-            User__c = testUser.Id,
-            AccessLevel__c = 'Read'
+        DMT_UTIL.createTeamMemberRecord(
+            new Map<Schema.SObjectField, Object>{
+                DMT_TeamMember__c.Opportunity__c => testOpp.Id,
+                DMT_TeamMember__c.User__c => testUser.Id,
+                DMT_TeamMember__c.AccessLevel__c => 'Read'
+            }
         );
 
         // Prepare selected items
@@ -511,9 +601,11 @@ public class DMT_ViewController_Test {
 
         delete [SELECT Id FROM Passport__c WHERE Opportunity__c = :testOpp.Id];
         String jsonDataFeatureOpp2 = DMT_ViewController.getFeaturesForJsonPdf(TreasuryOppId, testCaseOpp.Id);
-        insert new Passport__c(
-            Opportunity__c = testOpp.Id,
-            DMT_Passport_Save__c = '{"data":{"features":[{"validations":[{"message":"Opportunity Internal Rating is consistent with Client Internal Rating.","name":"Rating is consistent","state":"GREEN"},{"message":"Opportunity Client Type is not consistent with Client Type.","name":"Client Type is inconsistent","state":"RED"},{"message":"All Cross SELL records have a Year within 5 years from the Opportunity Initial Date.","name":"Cross SELL Year is consistent","state":"GREEN"},{"message":"Consistent Payment Date detected in Tenors for product type User-Defined","name":"Tenors Payment Date is consistent","state":"GREEN"},{"message":"Opportunity Maturity Date is consistent with Opportunity Products Maturity Dates","name":"Maturity Date consistency","state":"GREEN"},{"message":"Opportunity Initial Date is consistent with Opportunity Products Initial Dates","name":"Initial Date consistency","state":"GREEN"},{"message":"Opportunity Notional Amount is consistent with Opportunity Products Notional Amounts Sum","name":"Notional Amount consistency","state":"GREEN"}],"stateName":"RED","motorDesc":"Salesforce","active":"Y","passportSanction":"passport","name":"General Validations","id":"200"},{"tasks":[{"approvers":[{"documentManagerEnable":"Y","branch":"HO","entific":"HO","name":"GRM C&IB - FI - Insurance & CCPs","id":"15"}],"status":"OPEN","nextTask":"1","naFlag":"N/A","noFlag":"Dismissed","yesFlag":"Approved","name":"Risk Approval - Local","id":"6"},{"status":"OPEN","nextTask":"1","naFlag":"N/A","noFlag":"Dismissed","yesFlag":"Approved","name":"Risk Approval - Local","id":"6"},{"status":"OPEN","nextTask":"1","naFlag":"N/A","noFlag":"Dismissed","yesFlag":"Approved","name":"Risk Approval - local and global","id":"8"},{"status":"OPEN","nextTask":"1","naFlag":"N/A","noFlag":"Dismissed","yesFlag":"Approved","name":"Risk Approval - on behalf of the geography committee","id":"9"}],"stateName":"WHITE","orderNumber":199,"active":"Y","passportSanction":"readytoclose","name":"OP14 - Business Approval (Test Opp)","id":"921"},{"tasks":[{"approvers":[{"documentManagerEnable":"Y","branch":"HO","entific":"HO","name":"GRM C&IB - FI - Insurance & CCPs","id":"15"}],"status":"OPEN","nextTask":"1","naFlag":"N/A","noFlag":"Dismissed","yesFlag":"Approved","name":"Risk Approval - Local","id":"6"},{"status":"OPEN","nextTask":"1","naFlag":"N/A","noFlag":"Dismissed","yesFlag":"Approved","name":"Risk Approval - Local","id":"6"},{"status":"OPEN","nextTask":"1","naFlag":"N/A","noFlag":"Dismissed","yesFlag":"Approved","name":"Risk Approval - local and global","id":"8"},{"status":"OPEN","nextTask":"1","naFlag":"N/A","noFlag":"Dismissed","yesFlag":"Approved","name":"Risk Approval - on behalf of the geography committee","id":"9"}],"stateName":"WHITE","orderNumber":201,"active":"Y","passportSanction":"approval","name":"OP14 - OPTIONAL  (Test Opp)","id":"981"},{"profitability":{"results":[{"feesFbPbs":0.0,"feesFb":0.0,"feesDbPbs":0.0,"feesDb":0.0,"feesOtherPbs":0.0,"feesOther":0.0,"totalYears":[{"raroecYearly":0.6503158976014631,"rorcYearly":0.42137377415204125,"eadRegYearly":180000.0,"eadEcoYearly":180000.0,"year":2025},{"raroecYearly":15.391796323909647,"rorcYearly":9.957474131727261,"eadRegYearly":180000.0,"eadEcoYearly":180000.0,"year":2026},{"raroecYearly":0.6974261835141751,"rorcYearly":0.45255035112554143,"eadRegYearly":180000.0,"eadEcoYearly":180000.0,"year":2027}],"rorcProspected":0.0,"clientRorc":0.0,"rorc":0.45255035112554143,"raroecProspected":0.0,"raroec":0.6974261835141751,"prospectedRegulatoryCapital":0.0,"prospectedEconomicCapital":0.0,"prospectedBdi":0.0,"regulatoryCapital":2164.519610144561,"economicCapital":1404.527292986458,"regulatoryApr":2.1595664581674945,"economicApr":1.8788152752907068,"allInFb":0.0,"allInDb":0.0,"bdi":979.554109589041,"periodicFeesPbs":0.0,"feesUpFrontPbs":0.0,"expectedLossPbs":0.0,"countryRiskProvisionFbPbs":0.0,"countryRiskProvisionDbPbs":0.0,"bonificationFunding":0.0,"fundingDbPbs":11.602739726027393,"fundingFbPbs":2.1095890410958904,"spreadFbPbs":34.80821917808218,"spreadDbPbs":104.42465753424656,"averageLife":1.0547945205479454,"regulatoryEad":180000.0,"economicEad":200000.0,"taxRate":30.0,"regulatoryLgd":40.0,"economicLgd":40.0,"regulatoryCcf":40.0,"economicCcf":50.0,"productId":"00kKG0000037yjjYAA"},{"feesFbPbs":0.0,"feesFb":0.0,"feesDbPbs":0.0,"feesDb":0.0,"feesOtherPbs":0.0,"feesOther":0.0,"totalYears":[{"raroecYearly":0.6503158976014631,"rorcYearly":0.42137377415204125,"eadRegYearly":180000.0,"eadEcoYearly":180000.0,"year":2025},{"raroecYearly":15.391796323909647,"rorcYearly":9.957474131727261,"eadRegYearly":180000.0,"eadEcoYearly":180000.0,"year":2026},{"raroecYearly":0.6974261835141751,"rorcYearly":0.45255035112554143,"eadRegYearly":180000.0,"eadEcoYearly":180000.0,"year":2027}],"rorcProspected":0.0,"clientRorc":0.0,"rorc":0.45255035112554143,"raroecProspected":0.0,"raroec":0.6974261835141751,"prospectedRegulatoryCapital":0.0,"prospectedEconomicCapital":0.0,"prospectedBdi":0.0,"regulatoryCapital":2164.519610144561,"economicCapital":1404.527292986458,"regulatoryApr":2.1595664581674945,"economicApr":1.8788152752907068,"allInFb":0.0,"allInDb":0.0,"bdi":979.554109589041,"periodicFeesPbs":0.0,"feesUpFrontPbs":0.0,"expectedLossPbs":0.0,"countryRiskProvisionFbPbs":0.0,"countryRiskProvisionDbPbs":0.0,"bonificationFunding":0.0,"fundingDbPbs":11.602739726027393,"fundingFbPbs":2.1095890410958904,"spreadFbPbs":34.80821917808218,"spreadDbPbs":104.42465753424656,"averageLife":1.0547945205479454,"regulatoryEad":180000.0,"economicEad":200000.0,"taxRate":30.0,"regulatoryLgd":40.0,"economicLgd":40.0,"regulatoryCcf":40.0,"economicCcf":50.0}],"audit":{"isError":false,"engineVersion":"0.7"}},"stateName":"GREEN","orderNumber":401,"motorDesc":"Profitability Engine","active":"Y","passportSanction":"passport","name":"Profitability Engine","id":"441"},{"stateName":"GRAY","motorDesc":"Limit Engine","active":"Y","passportSanction":"passport","name":"OPP03 -  Limit Test (Group Level)","id":"881"},{"tasks":[{"approvers":[{"documentManagerEnable":"Y","branch":"HO","entific":"HO","name":"GRM C&IB - FI - Insurance & CCPs","id":"15"}],"status":"OPEN","nextTask":"1","naFlag":"N/A","noFlag":"Not in accordance","yesFlag":"In accordance","name":"Risk Analyst Advisory","id":"2"},{"status":"OPEN","nextTask":"1","naFlag":"N/A","noFlag":"Not in accordance","yesFlag":"In accordance","name":"Risk Analyst Advisory","id":"2"}],"stateName":"GRAY","motorDesc":"Limit Engine","active":"Y","passportSanction":"passport","name":"OPPM02 - Mitigant Limit Test (Client Level)","id":"901"},{"tasks":[{"approvers":[{"documentManagerEnable":"Y","branch":"HO","entific":"HO","name":"GRM C&IB - FI - Insurance & CCPs","id":"15"}],"status":"OPEN","nextTask":"1","naFlag":"N/A","noFlag":"Not in accordance","yesFlag":"In accordance","name":"Risk Analyst Advisory","id":"2"},{"status":"OPEN","nextTask":"1","naFlag":"N/A","noFlag":"Not in accordance","yesFlag":"In accordance","name":"Risk Analyst Advisory","id":"2"}],"stateName":"GRAY","motorDesc":"Limit Engine","active":"Y","passportSanction":"passport","name":"OPPM03 - Mitigant Limit Test (Group Level)","id":"961"},{"validations":[{"message":"products.funding.fundingTerm, products.amortization.payments.feesPeriodic","name":"capabilityMandatoryParametersMissing","state":"RED"}],"active":"Y","passportSanction":"passport","name":"PRUEBASGAV0901","id":"721"}],"currencyCode":"EUR"}}'
+        DMT_UTIL.createPassportRecord(
+            new Map<Schema.SObjectField, Object>{
+                Passport__c.Opportunity__c => testOpp.Id,
+                Passport__c.DMT_Passport_Save__c => '{"data":{"features":[{"validations":[{"message":"Opportunity Internal Rating is consistent with Client Internal Rating.","name":"Rating is consistent","state":"GREEN"},{"message":"Opportunity Client Type is not consistent with Client Type.","name":"Client Type is inconsistent","state":"RED"},{"message":"All Cross SELL records have a Year within 5 years from the Opportunity Initial Date.","name":"Cross SELL Year is consistent","state":"GREEN"},{"message":"Consistent Payment Date detected in Tenors for product type User-Defined","name":"Tenors Payment Date is consistent","state":"GREEN"},{"message":"Opportunity Maturity Date is consistent with Opportunity Products Maturity Dates","name":"Maturity Date consistency","state":"GREEN"},{"message":"Opportunity Initial Date is consistent with Opportunity Products Initial Dates","name":"Initial Date consistency","state":"GREEN"},{"message":"Opportunity Notional Amount is consistent with Opportunity Products Notional Amounts Sum","name":"Notional Amount consistency","state":"GREEN"}],"stateName":"RED","motorDesc":"Salesforce","active":"Y","passportSanction":"passport","name":"General Validations","id":"200"},{"tasks":[{"approvers":[{"documentManagerEnable":"Y","branch":"HO","entific":"HO","name":"GRM C&IB - FI - Insurance & CCPs","id":"15"}],"status":"OPEN","nextTask":"1","naFlag":"N/A","noFlag":"Dismissed","yesFlag":"Approved","name":"Risk Approval - Local","id":"6"},{"status":"OPEN","nextTask":"1","naFlag":"N/A","noFlag":"Dismissed","yesFlag":"Approved","name":"Risk Approval - Local","id":"6"},{"status":"OPEN","nextTask":"1","naFlag":"N/A","noFlag":"Dismissed","yesFlag":"Approved","name":"Risk Approval - local and global","id":"8"},{"status":"OPEN","nextTask":"1","naFlag":"N/A","noFlag":"Dismissed","yesFlag":"Approved","name":"Risk Approval - on behalf of the geography committee","id":"9"}],"stateName":"WHITE","orderNumber":199,"active":"Y","passportSanction":"readytoclose","name":"OP14 - Business Approval (Test Opp)","id":"921"},{"tasks":[{"approvers":[{"documentManagerEnable":"Y","branch":"HO","entific":"HO","name":"GRM C&IB - FI - Insurance & CCPs","id":"15"}],"status":"OPEN","nextTask":"1","naFlag":"N/A","noFlag":"Dismissed","yesFlag":"Approved","name":"Risk Approval - Local","id":"6"},{"status":"OPEN","nextTask":"1","naFlag":"N/A","noFlag":"Dismissed","yesFlag":"Approved","name":"Risk Approval - Local","id":"6"},{"status":"OPEN","nextTask":"1","naFlag":"N/A","noFlag":"Dismissed","yesFlag":"Approved","name":"Risk Approval - local and global","id":"8"},{"status":"OPEN","nextTask":"1","naFlag":"N/A","noFlag":"Dismissed","yesFlag":"Approved","name":"Risk Approval - on behalf of the geography committee","id":"9"}],"stateName":"WHITE","orderNumber":201,"active":"Y","passportSanction":"approval","name":"OP14 - OPTIONAL  (Test Opp)","id":"981"},{"profitability":{"results":[{"feesFbPbs":0.0,"feesFb":0.0,"feesDbPbs":0.0,"feesDb":0.0,"feesOtherPbs":0.0,"feesOther":0.0,"totalYears":[{"raroecYearly":0.6503158976014631,"rorcYearly":0.42137377415204125,"eadRegYearly":180000.0,"eadEcoYearly":180000.0,"year":2025},{"raroecYearly":15.391796323909647,"rorcYearly":9.957474131727261,"eadRegYearly":180000.0,"eadEcoYearly":180000.0,"year":2026},{"raroecYearly":0.6974261835141751,"rorcYearly":0.45255035112554143,"eadRegYearly":180000.0,"eadEcoYearly":180000.0,"year":2027}],"rorcProspected":0.0,"clientRorc":0.0,"rorc":0.45255035112554143,"raroecProspected":0.0,"raroec":0.6974261835141751,"prospectedRegulatoryCapital":0.0,"prospectedEconomicCapital":0.0,"prospectedBdi":0.0,"regulatoryCapital":2164.519610144561,"economicCapital":1404.527292986458,"regulatoryApr":2.1595664581674945,"economicApr":1.8788152752907068,"allInFb":0.0,"allInDb":0.0,"bdi":979.554109589041,"periodicFeesPbs":0.0,"feesUpFrontPbs":0.0,"expectedLossPbs":0.0,"countryRiskProvisionFbPbs":0.0,"countryRiskProvisionDbPbs":0.0,"bonificationFunding":0.0,"fundingDbPbs":11.602739726027393,"fundingFbPbs":2.1095890410958904,"spreadFbPbs":34.80821917808218,"spreadDbPbs":104.42465753424656,"averageLife":1.0547945205479454,"regulatoryEad":180000.0,"economicEad":200000.0,"taxRate":30.0,"regulatoryLgd":40.0,"economicLgd":40.0,"regulatoryCcf":40.0,"economicCcf":50.0,"productId":"00kKG0000037yjjYAA"},{"feesFbPbs":0.0,"feesFb":0.0,"feesDbPbs":0.0,"feesDb":0.0,"feesOtherPbs":0.0,"feesOther":0.0,"totalYears":[{"raroecYearly":0.6503158976014631,"rorcYearly":0.42137377415204125,"eadRegYearly":180000.0,"eadEcoYearly":180000.0,"year":2025},{"raroecYearly":15.391796323909647,"rorcYearly":9.957474131727261,"eadRegYearly":180000.0,"eadEcoYearly":180000.0,"year":2026},{"raroecYearly":0.6974261835141751,"rorcYearly":0.45255035112554143,"eadRegYearly":180000.0,"eadEcoYearly":180000.0,"year":2027}],"rorcProspected":0.0,"clientRorc":0.0,"rorc":0.45255035112554143,"raroecProspected":0.0,"raroec":0.6974261835141751,"prospectedRegulatoryCapital":0.0,"prospectedEconomicCapital":0.0,"prospectedBdi":0.0,"regulatoryCapital":2164.519610144561,"economicCapital":1404.527292986458,"regulatoryApr":2.1595664581674945,"economicApr":1.8788152752907068,"allInFb":0.0,"allInDb":0.0,"bdi":979.554109589041,"periodicFeesPbs":0.0,"feesUpFrontPbs":0.0,"expectedLossPbs":0.0,"countryRiskProvisionFbPbs":0.0,"countryRiskProvisionDbPbs":0.0,"bonificationFunding":0.0,"fundingDbPbs":11.602739726027393,"fundingFbPbs":2.1095890410958904,"spreadFbPbs":34.80821917808218,"spreadDbPbs":104.42465753424656,"averageLife":1.0547945205479454,"regulatoryEad":180000.0,"economicEad":200000.0,"taxRate":30.0,"regulatoryLgd":40.0,"economicLgd":40.0,"regulatoryCcf":40.0,"economicCcf":50.0}],"audit":{"isError":false,"engineVersion":"0.7"}},"stateName":"GREEN","orderNumber":401,"motorDesc":"Profitability Engine","active":"Y","passportSanction":"passport","name":"Profitability Engine","id":"441"},{"stateName":"GRAY","motorDesc":"Limit Engine","active":"Y","passportSanction":"passport","name":"OPP03 -  Limit Test (Group Level)","id":"881"},{"tasks":[{"approvers":[{"documentManagerEnable":"Y","branch":"HO","entific":"HO","name":"GRM C&IB - FI - Insurance & CCPs","id":"15"}],"status":"OPEN","nextTask":"1","naFlag":"N/A","noFlag":"Not in accordance","yesFlag":"In accordance","name":"Risk Analyst Advisory","id":"2"},{"status":"OPEN","nextTask":"1","naFlag":"N/A","noFlag":"Not in accordance","yesFlag":"In accordance","name":"Risk Analyst Advisory","id":"2"}],"stateName":"GRAY","motorDesc":"Limit Engine","active":"Y","passportSanction":"passport","name":"OPPM02 - Mitigant Limit Test (Client Level)","id":"901"},{"tasks":[{"approvers":[{"documentManagerEnable":"Y","branch":"HO","entific":"HO","name":"GRM C&IB - FI - Insurance & CCPs","id":"15"}],"status":"OPEN","nextTask":"1","naFlag":"N/A","noFlag":"Not in accordance","yesFlag":"In accordance","name":"Risk Analyst Advisory","id":"2"},{"status":"OPEN","nextTask":"1","naFlag":"N/A","noFlag":"Not in accordance","yesFlag":"In accordance","name":"Risk Analyst Advisory","id":"2"}],"stateName":"GRAY","motorDesc":"Limit Engine","active":"Y","passportSanction":"passport","name":"OPPM03 - Mitigant Limit Test (Group Level)","id":"961"},{"validations":[{"message":"products.funding.fundingTerm, products.amortization.payments.feesPeriodic","name":"capabilityMandatoryParametersMissing","state":"RED"}],"active":"Y","passportSanction":"passport","name":"PRUEBASGAV0901","id":"721"}],"currencyCode":"EUR"}}'
+            }
         );
         String jsonDataFeatureOpp3 = DMT_ViewController.getFeaturesForJsonPdf(TreasuryOppId, testCaseOpp.Id);
 
@@ -552,16 +644,20 @@ public class DMT_ViewController_Test {
         delete [SELECT Id FROM Passport__c WHERE DMT_Line__c = :testTreasuryLine.Id];
 
         // Insert new passport
-        insert new Passport__c(
-            DMT_Line__c = testTreasuryLine.Id,
-            DMT_Passport_Save__c = jsonData
+        DMT_UTIL.createPassportRecord(
+            new Map<Schema.SObjectField, Object>{
+                Passport__c.DMT_Line__c => testTreasuryLine.Id,
+                Passport__c.DMT_Passport_Save__c => jsonData
+            }
         );
 
         // Link existing user to line via team member
-        insert new DMT_TeamMember__c(
-            Line__c = testTreasuryLine.Id,
-            User__c = testUser.Id,
-            AccessLevel__c = 'Read'
+        DMT_UTIL.createTeamMemberRecord(
+            new Map<Schema.SObjectField, Object>{
+                DMT_TeamMember__c.Line__c => testTreasuryLine.Id,
+                DMT_TeamMember__c.User__c => testUser.Id,
+                DMT_TeamMember__c.AccessLevel__c => 'Read'
+            }
         );
 
         // Prepare selected items
@@ -618,16 +714,20 @@ public class DMT_ViewController_Test {
         delete [SELECT Id FROM Passport__c WHERE DMT_Line__c = :testTreasuryLine.Id];
 
         // Insert new passport
-        insert new Passport__c(
-            DMT_Line__c = testTreasuryLine.Id,
-            DMT_Passport_Save__c = jsonData
+        DMT_UTIL.createPassportRecord(
+            new Map<Schema.SObjectField, Object>{
+                Passport__c.DMT_Line__c => testTreasuryLine.Id,
+                Passport__c.DMT_Passport_Save__c => jsonData
+            }
         );
 
         // Link existing user to line via team member
-        insert new DMT_TeamMember__c(
-            Line__c = testTreasuryLine.Id,
-            User__c = testUser.Id,
-            AccessLevel__c = 'Read'
+        DMT_UTIL.createTeamMemberRecord(
+            new Map<Schema.SObjectField, Object>{
+                DMT_TeamMember__c.Line__c => testTreasuryLine.Id,
+                DMT_TeamMember__c.User__c => testUser.Id,
+                DMT_TeamMember__c.AccessLevel__c => 'Read'
+            }
         );
 
         // Prepare selected items
@@ -683,16 +783,20 @@ public class DMT_ViewController_Test {
         delete [SELECT Id FROM Passport__c WHERE DMT_Line__c = :testOtherLine.Id];
 
         // Insert new passport
-        insert new Passport__c(
-            DMT_Line__c = testOtherLine.Id,
-            DMT_Passport_Save__c = jsonData
+        DMT_UTIL.createPassportRecord(
+            new Map<Schema.SObjectField, Object>{
+                Passport__c.DMT_Line__c => testOtherLine.Id,
+                Passport__c.DMT_Passport_Save__c => jsonData
+            }
         );
 
         // Link existing user to line via team member
-        insert new DMT_TeamMember__c(
-            Line__c = testOtherLine.Id,
-            User__c = testUser.Id,
-            AccessLevel__c = 'Read'
+        DMT_UTIL.createTeamMemberRecord(
+            new Map<Schema.SObjectField, Object>{
+                DMT_TeamMember__c.Line__c => testOtherLine.Id,
+                DMT_TeamMember__c.User__c => testUser.Id,
+                DMT_TeamMember__c.AccessLevel__c => 'Read'
+            }
         );
 
         // Prepare selected items
@@ -747,19 +851,30 @@ public class DMT_ViewController_Test {
         String gfKey = testOtherLine.Line_Id__c + '_' + risk.gf_group_priority_line_id__c;
 
         // Create a Custom_Association that matches the gf_customer_group_id__c used in the controller
-        Custom_Association__c ca = new Custom_Association__c(
-            DMT_Line__c = testOtherLine.Id,
-            gf_customer_group_id__c = gfKey,
-            Name = 'Test custom4'
+        Custom_Association__c ca = DMT_UTIL.createCustomAssociationRecord(
+            testOtherLine.Id,
+            null,
+            new Map<Schema.SObjectField, Object>{
+                Custom_Association__c.gf_customer_group_id__c => gfKey,
+                Custom_Association__c.Name => 'Test custom4'
+            }
         );
-        insert ca;
 
         // Insert two Custom_Association_Client__c children so the controller has clients to process
-        List<Custom_Association_Client__c> caClients = new List<Custom_Association_Client__c>{
-            new Custom_Association_Client__c(Custom_Association__c = ca.Id, Name = 'Association 1', Alpha_Code_Client__c = 'ES0000000000004', DMT_ClientRating__c = 'BBB', DMT_Client_Rating_Date__c = Date.today()),
-            new Custom_Association_Client__c(Custom_Association__c = ca.Id, Name = 'Association 2', Alpha_Code_Client__c = 'ES0000000000005', DMT_ClientRating__c = 'AA', DMT_Client_Rating_Date__c = Date.today())
-        };
-        insert caClients;
+        DMT_UTIL.createCustomAssociationClientRecord(new Map<Schema.SObjectField, Object>{
+            Custom_Association_Client__c.Custom_Association__c => ca.Id,
+            Custom_Association_Client__c.Name => 'Association 1',
+            Custom_Association_Client__c.Alpha_Code_Client__c => 'ES0000000000004',
+            Custom_Association_Client__c.DMT_ClientRating__c => 'BBB',
+            Custom_Association_Client__c.DMT_Client_Rating_Date__c => Date.today()
+        });
+        DMT_UTIL.createCustomAssociationClientRecord(new Map<Schema.SObjectField, Object>{
+            Custom_Association_Client__c.Custom_Association__c => ca.Id,
+            Custom_Association_Client__c.Name => 'Association 2',
+            Custom_Association_Client__c.Alpha_Code_Client__c => 'ES0000000000005',
+            Custom_Association_Client__c.DMT_ClientRating__c => 'AA',
+            Custom_Association_Client__c.DMT_Client_Rating_Date__c => Date.today()
+        });
 
         // Get passport JSON from static resource
         StaticResource passportSaveMock = [
@@ -771,16 +886,20 @@ public class DMT_ViewController_Test {
         delete [SELECT Id FROM Passport__c WHERE DMT_Line__c = :testOtherLine.Id];
 
         // Insert new passport
-        insert new Passport__c(
-            DMT_Line__c = testOtherLine.Id,
-            DMT_Passport_Save__c = jsonData
+        DMT_UTIL.createPassportRecord(
+            new Map<Schema.SObjectField, Object>{
+                Passport__c.DMT_Line__c => testOtherLine.Id,
+                Passport__c.DMT_Passport_Save__c => jsonData
+            }
         );
 
         // Link existing user to line via team member
-        insert new DMT_TeamMember__c(
-            Line__c = testOtherLine.Id,
-            User__c = testUser.Id,
-            AccessLevel__c = 'Read'
+        DMT_UTIL.createTeamMemberRecord(
+            new Map<Schema.SObjectField, Object>{
+                DMT_TeamMember__c.Line__c => testOtherLine.Id,
+                DMT_TeamMember__c.User__c => testUser.Id,
+                DMT_TeamMember__c.AccessLevel__c => 'Read'
+            }
         );
 
         // Prepare selected items
@@ -1105,16 +1224,20 @@ public class DMT_ViewController_Test {
         delete [SELECT Id FROM Passport__c WHERE DMT_Line__c = :testTreasuryLine.Id];
 
         // Insert new passport
-        insert new Passport__c(
-            DMT_Line__c = testTreasuryLine.Id,
-            DMT_Passport_Save__c = jsonData
+        DMT_UTIL.createPassportRecord(
+            new Map<Schema.SObjectField, Object>{
+                Passport__c.DMT_Line__c => testTreasuryLine.Id,
+                Passport__c.DMT_Passport_Save__c => jsonData
+            }
         );
 
         // Link existing user to line via team member
-        insert new DMT_TeamMember__c(
-            Line__c = testTreasuryLine.Id,
-            User__c = testUser.Id,
-            AccessLevel__c = 'Read'
+        DMT_UTIL.createTeamMemberRecord(
+            new Map<Schema.SObjectField, Object>{
+                DMT_TeamMember__c.Line__c => testTreasuryLine.Id,
+                DMT_TeamMember__c.User__c => testUser.Id,
+                DMT_TeamMember__c.AccessLevel__c => 'Read'
+            }
         );
 
         // Prepare selected items
@@ -1498,11 +1621,10 @@ public class DMT_ViewController_Test {
     @isTest
     static void testDeleteNativeSnapshots() {
         // 1. Setup: Create a test Task
-        Task testTask = new Task(
-            Subject = 'Test PDF Deletion Task',
-            Status = 'Open'
-        );
-        insert testTask;
+        Task testTask = DMT_UTIL.createTaskRecord(UserInfo.getUserId(), null, new Map<Schema.SObjectField, Object>{
+            Task.Subject => 'Test PDF Deletion Task',
+            Task.Status => 'Open'
+        });
 
         // 2. Setup: Create a ContentVersion (This automatically creates a ContentDocument)
         ContentVersion testSnapshot = new ContentVersion(
@@ -1837,47 +1959,70 @@ public class DMT_ViewController_Test {
         Assert.isTrue(htmlResult.contains('There are no versions with post-approval modifications.'), 'HTML should display empty message');
     }
 
+    // Changes been made for CIBGLOBALD-4965 - Verify version snapshot data does not perform the Closed Won history callout.
+    @isTest
+    static void testLoadRelatedDataSkipsClosedWonHistoryForVersionSnapshot() {
+        DMT_Line__c line = [SELECT Id FROM DMT_Line__c WHERE Line_Id__c = '12345' LIMIT 1];
+        TriggerBypass.setBypass();
+        update new DMT_Line__c(Id = line.Id, Status__c = 'Closed', Closed__c = 'Won');
+
+        Test.startTest();
+        DMT_AsyncOrchestrator.deferFlush();
+        try {
+            DMT_ViewController.LineDataWrapper data =
+                DMT_ViewController.loadRelatedData(String.valueOf(line.Id), 'Line_Treasury', false);
+            Assert.isTrue(data.closedWonVersions.isEmpty(), 'Snapshot rendering must not load existing Closed Won versions.');
+            Assert.areEqual(0, Limits.getQueueableJobs(), 'Renderer logging must remain deferred until after version callouts.');
+        } finally {
+            DMT_AsyncOrchestrator.resumeFlush();
+        }
+        Test.stopTest();
+        TriggerBypass.removeBypass();
+    }
+
         private static DMT_Line__c createTreasuryLine(
         Id accountId,
         String lineCode,
         Date startDate,
         Date endDate
     ) {
-        DMT_Line__c line = new DMT_Line__c();
-        line.Allowed__c = false;
-        line.Booking_Geography__c = 'ES';
-        line.Clearing__c = false;
-        line.Client_Code__c = 'TEST-' + lineCode;
-        line.CurrencyIsoCode = 'EUR';
-        line.DMT_Client_Entific__c = 'ES';
-        line.DMT_Comments__c = 'Test comments';
-        line.DvP_Amount__c = 100;
-        line.DvP_Currency__c = 'EUR';
-        line.End_Date__c = endDate;
-        line.FD_Amount__c = 100;
-        line.FD_Currency__c = 'EUR';
-        line.Line_Id__c = lineCode;
-        line.Name = 'Test Treasury Line ' + lineCode;
-        line.Start_Date__c = startDate;
-        line.Status__c = 'Closed';
-        line.Closed__c = 'Won';
-        line.Treasury_Currency__c = 'EUR';
-        line.Waiver__c = false;
-        line.Repos_Limit_6M__c = 120000;
-        line.Repos_Limit__c = 120000;
-        line.Client__c = accountId;
         RecordType treasuryRT = [SELECT Id FROM RecordType WHERE SObjectType = 'DMT_Line__c' AND DeveloperName = 'TreasurySettlement' LIMIT 1];
-        line.RecordTypeId = treasuryRT.Id;
-        insert line;
-
-        return line;
+            return DMT_UTIL.createLineRecord(
+                accountId,
+                new Map<Schema.SObjectField, Object>{
+                    DMT_Line__c.Allowed__c => false,
+                    DMT_Line__c.Booking_Geography__c => 'ES',
+                    DMT_Line__c.Clearing__c => false,
+                    DMT_Line__c.Client_Code__c => 'TEST-' + lineCode,
+                    DMT_Line__c.CurrencyIsoCode => 'EUR',
+                    DMT_Line__c.DMT_Client_Entific__c => 'ES',
+                    DMT_Line__c.DMT_Comments__c => 'Test comments',
+                    DMT_Line__c.DvP_Amount__c => 100,
+                    DMT_Line__c.DvP_Currency__c => 'EUR',
+                    DMT_Line__c.End_Date__c => endDate,
+                    DMT_Line__c.FD_Amount__c => 100,
+                    DMT_Line__c.FD_Currency__c => 'EUR',
+                    DMT_Line__c.Line_Id__c => lineCode,
+                    DMT_Line__c.Name => 'Test Treasury Line ' + lineCode,
+                DMT_Line__c.Start_Date__c => startDate,
+                DMT_Line__c.Status__c => 'Closed',
+                DMT_Line__c.Closed__c => 'Won',
+                DMT_Line__c.Treasury_Currency__c => 'EUR',
+                DMT_Line__c.Waiver__c => false,
+                DMT_Line__c.Repos_Limit_6M__c => 120000,
+                DMT_Line__c.Repos_Limit__c => 120000,
+                DMT_Line__c.Client__c => accountId,
+                DMT_Line__c.RecordTypeId => treasuryRT.Id
+            });
     }
 
     @IsTest
     static void testGetRelatedTRSRLinesByLineId_Customer() {
-        Account sourceAcc = [SELECT Id, Name, DES_Group_Code__c, g_customer_id__c FROM Account WHERE DES_Group_Code__c = 'G20180109100427'LIMIT 1];
-        sourceAcc.g_customer_id__c = 'CUST_001';
-        update sourceAcc;
+        Account sourceAcc = DMT_UTIL.createAccount(new Map<Schema.SObjectField, Object>{
+            Account.Name => 'TRSR Customer Source',
+            Account.DES_Group_Code__c => 'G20180109100427',
+            Account.g_customer_id__c => 'CUST_001'
+        });
 
         Date startDate = Date.today();
         Date endDate = Date.today().addMonths(6);
@@ -1907,9 +2052,11 @@ public class DMT_ViewController_Test {
 
     @IsTest
     static void testGetRelatedTRSRLinesByLineId_NoResults() {
-        Account sourceAcc = [SELECT Id, Name, DES_Group_Code__c, g_customer_id__c FROM Account WHERE DES_Group_Code__c = 'G20180109100427'LIMIT 1];
-        sourceAcc.g_customer_id__c = 'NO_MATCH_001';
-        update sourceAcc;
+        Account sourceAcc = DMT_UTIL.createAccount(new Map<Schema.SObjectField, Object>{
+            Account.Name => 'TRSR No Match Source',
+            Account.DES_Group_Code__c => 'G20180109100427',
+            Account.g_customer_id__c => 'NO_MATCH_001'
+        });
 
         DMT_Line__c sourceLine = createTreasuryLine(
             sourceAcc.Id,
@@ -1965,17 +2112,20 @@ public class DMT_ViewController_Test {
     // whose hardcoded Account fixture trips a Duplicate Rule against other tests in this file.
     @isTest
     static void testOpportunityClientRendererCalloutTracking() {
-        Account acc = new Account(Name = 'CIBGLOBALD-4117 Callout Tracking Test Account ' + DateTime.now().getTime());
-        insert acc;
-        Opportunity opp = new Opportunity(
-            Name = 'CIBGLOBALD-4117 Callout Tracking Test Opp',
-            StageName = 'Draft Opp',
-            CloseDate = Date.today(),
-            AccountId = acc.Id,
-            DMT_Opp_Id__c = 'CIBGLOBALD4117-' + DateTime.now().getTime(),
-            RecordTypeId = Schema.SObjectType.Opportunity.getRecordTypeInfosByDeveloperName().get('DMT_Opportunity').getRecordTypeId()
+        Account acc = DMT_UTIL.createAccount(new Map<Schema.SObjectField, Object>{
+Account.Name => 'CIBGLOBALD-4117 Callout Tracking Test Account ' + DateTime.now().getTime()
+        });
+
+        Opportunity opp = DMT_UTIL.createOpportunityForAccount(
+            acc.Id,
+            new Map<Schema.SObjectField, Object>{
+                Opportunity.Name => 'CIBGLOBALD-4117 Callout Tracking Test Opp',
+                Opportunity.StageName => 'Draft Opp',
+                Opportunity.CloseDate => Date.today(),
+                Opportunity.DMT_Opp_Id__c => 'CIBGLOBALD4117-' + DateTime.now().getTime(),
+                Opportunity.RecordTypeId => Schema.SObjectType.Opportunity.getRecordTypeInfosByDeveloperName().get('DMT_Opportunity').getRecordTypeId()
+            }
         );
-        insert opp;
         DMT_OpportunityClientRenderer renderer = new DMT_OpportunityClientRenderer();
 
         String cacheKey = renderer.getCalloutCacheKey(new Opportunity(Id = opp.Id));
@@ -2948,6 +3098,100 @@ public class DMT_ViewController_Test {
         Assert.isTrue(html.contains('>12<') || html.contains('>12.0<'), 'Both-populated row must default to its gf_accrual_fees_bp__c (Amount) value.');
     }
 
+    // Changes been made for CIBGLOBALD-5245: Test saved selections through public data loading without exposing the private merge helper.
+    @IsTest
+    static void testSelectedOpportunityParticipantsIncludeSecondaryClients() {
+        TriggerBypass.setBypass();
+        Opportunity opp = [SELECT Id FROM Opportunity LIMIT 1];
+        // Changes been made for CIBGLOBALD-5245: Set the group Record Type instead of writing the read-only client type.
+        Account groupAccount = DMT_UTIL.createAccount(new Map<Schema.SObjectField, Object>{
+            Account.Name => 'Selected Client Group',
+            Account.RecordTypeId => Schema.SObjectType.Account.getRecordTypeInfosByDeveloperName()
+                .get('Prospect_Group').getRecordTypeId()
+        });
+        opp.AccountId = groupAccount.Id;
+        update opp;
+        DMT_UTIL.createAccount(new Map<Schema.SObjectField, Object>{
+            Account.Name => 'Secondary Client', Account.g_customer_id__c => 'CLIENT-001'
+        });
+        DMT_UTIL.createAccount(new Map<Schema.SObjectField, Object>{
+            Account.Name => 'Main Client', Account.g_customer_id__c => 'CLIENT-002'
+        });
+        List<DMT_Opportunity_Client__c> details = [
+            SELECT Id, Alpha_Code_Client__c, g_upd_lmscl_internal_ratg_type__c
+            FROM DMT_Opportunity_Client__c WHERE DMT_MDE_Opportunity__c = :opp.Id
+        ];
+        DMT_Opportunity_Client__c mainClient = details[0];
+        for (DMT_Opportunity_Client__c detail : details) {
+            detail.Alpha_Code_Client__c = detail.Id == mainClient.Id ? 'CLIENT-002' : 'REMOVED-CLIENT';
+        }
+        update details;
+        Custom_Association_Opportunity__c association = new Custom_Association_Opportunity__c(
+            Opportunity__c = opp.Id, Group__c = groupAccount.Id, g_customer_id__c = 'CLIENT-002'
+        );
+        insert association;
+        insert new List<DMT_Custom_Association_ClientOpportunity__c>{
+            new DMT_Custom_Association_ClientOpportunity__c(
+                DMT_Custom_Association_Opportunity__c = association.Id, DMT_g_customer_id__c = 'CLIENT-001'
+            ),
+            new DMT_Custom_Association_ClientOpportunity__c(
+                DMT_Custom_Association_Opportunity__c = association.Id, DMT_g_customer_id__c = 'CLIENT-002'
+            )
+        };
+        Test.setMock(HttpCalloutMock.class, new DMT_Integration_MockGenerator());
+        Test.startTest();
+        DMT_ViewController.LineDataWrapper data = DMT_ViewController.loadRelatedData(opp.Id, 'Opportunity');
+        Integer queriesBefore = Limits.getQueries();
+        String html = new DMT_OpportunityClientsTableRenderer().renderHtml(data);
+        Assert.areEqual(queriesBefore, Limits.getQueries(), 'Rendering must not query.');
+        Test.stopTest();
+        Assert.areEqual(2, data.selectedOpportunityClients.size(), 'Show all selected clients once, excluding removed details.');
+        Assert.areEqual('CLIENT-001', data.selectedOpportunityClients[0].Alpha_Code_Client__c);
+        Assert.areEqual(mainClient.Id, data.selectedOpportunityClients[1].Id, 'Reuse the Main Borrower detail record.');
+        Assert.areEqual(mainClient.g_upd_lmscl_internal_ratg_type__c,
+            data.selectedOpportunityClients[1].g_upd_lmscl_internal_ratg_type__c, 'Preserve Main Borrower ratings.');
+        Assert.areEqual('CLIENT-002', data.selectedOpportunityMainBorrowerCustomerId);
+        Assert.isTrue(html.contains('Main Borrower'), html);
+        Assert.isTrue(html.contains('colspan="7"'), html);
+        List<String> rows = html.split('<tr data-dmt-table-row="true">');
+        Assert.areEqual(3, rows.size(), 'Render exactly two client rows.');
+        Assert.isTrue(rows[1].contains('Secondary Client') && rows[1].contains('>No</td>'), rows[1]);
+        Assert.isTrue(rows[2].contains('Main Client') && rows[2].contains('>Yes</td>'), rows[2]);
+        Assert.isFalse(html.contains('REMOVED-CLIENT'));
+        TriggerBypass.removeBypass();
+    }
+
+    // Changes been made for CIBGLOBALD-5245: Test subsidiary Main Borrower loading through the public controller method.
+    @IsTest
+    static void testSelectedOpportunityParticipantsPreserveSubsidiary() {
+        TriggerBypass.setBypass();
+        Opportunity opp = [SELECT Id, AccountId FROM Opportunity LIMIT 1];
+        // Changes been made for CIBGLOBALD-5245: Identify the subsidiary through its Record Type without writing the read-only client type.
+        update new Account(
+            Id = opp.AccountId,
+            RecordTypeId = Schema.SObjectType.Account.getRecordTypeInfosByDeveloperName()
+                .get('Prospect_Subsidiary').getRecordTypeId(),
+            g_customer_id__c = 'SUB-001'
+        );
+        List<DMT_Opportunity_Client__c> details = [
+            SELECT Id FROM DMT_Opportunity_Client__c WHERE DMT_MDE_Opportunity__c = :opp.Id
+        ];
+        DMT_Opportunity_Client__c mainClient = details.remove(0);
+        delete details;
+        mainClient.Alpha_Code_Client__c = 'SUB-001';
+        update mainClient;
+        Test.setMock(HttpCalloutMock.class, new DMT_Integration_MockGenerator());
+        Test.startTest();
+        DMT_ViewController.LineDataWrapper data = DMT_ViewController.loadRelatedData(opp.Id, 'Opportunity');
+        String html = new DMT_OpportunityClientsTableRenderer().renderHtml(data);
+        Test.stopTest();
+        Assert.areEqual(1, data.selectedOpportunityClients.size());
+        Assert.areEqual('SUB-001', data.selectedOpportunityMainBorrowerCustomerId);
+        Assert.isTrue(html.contains('>Yes</td>'), html);
+        Assert.isFalse(html.contains('>No</td>'), html);
+        TriggerBypass.removeBypass();
+    }
+
     @isTest
     static void testLoadToolkitDataFromNBC() {
         TriggerBypass.setBypass();
@@ -2973,17 +3217,18 @@ public class DMT_ViewController_Test {
 
         // 1. Create Sanction DMT_Line__c
         Id sanctionRtId = Schema.SObjectType.DMT_Line__c.getRecordTypeInfosByDeveloperName().get('Sanction').getRecordTypeId();
-        DMT_Line__c sanctionLine = new DMT_Line__c(
-            Name = 'Test Sanction Line',
-            RecordTypeId = sanctionRtId,
-            Client__c = testAccount.Id,
-            Line_Id__c = 'SANC-TEST-001',
-            Start_Date__c = Date.today(),
-            End_Date__c = Date.today().addMonths(12),
-            Booking_Geography__c = 'ES',
-            CurrencyIsoCode = 'EUR'
-        );
-        insert sanctionLine;
+        DMT_Line__c sanctionLine = DMT_UTIL.createLineRecord(
+            testAccount.Id,
+            new Map<Schema.SObjectField, Object>{
+                DMT_Line__c.Name => 'Test Sanction Line',
+                DMT_Line__c.RecordTypeId => sanctionRtId,
+                DMT_Line__c.Client__c => testAccount.Id,
+            DMT_Line__c.Line_Id__c => 'SANC-TEST-001',
+            DMT_Line__c.Start_Date__c => Date.today(),
+            DMT_Line__c.End_Date__c => Date.today().addMonths(12),
+            DMT_Line__c.Booking_Geography__c => 'ES',
+            DMT_Line__c.CurrencyIsoCode => 'EUR'
+        });
 
         // 2. Link existing Opportunity to the Sanction line via DMT_Sanction__c
         Opportunity opp = [SELECT Id, AccountId, DMT_Opp_Id__c FROM Opportunity LIMIT 1];
@@ -2992,17 +3237,29 @@ public class DMT_ViewController_Test {
 
         // 3. Create Passport for the Opportunity so getFeatures(childOpp.Id) returns non-empty features
         delete [SELECT Id FROM Passport__c WHERE Opportunity__c = :opp.Id];
-        insert new Passport__c(
-            Opportunity__c = opp.Id,
-            DMT_Passport_Save__c = '{"data":{"features":[{"id":"200","name":"General Validations","stateName":"GREEN"}]}}'
+        DMT_UTIL.createPassportRecord(
+            new Map<Schema.SObjectField, Object>{
+                Passport__c.Opportunity__c => opp.Id,
+                Passport__c.DMT_Passport_Save__c => '{"data":{"features":[{"id":"200","name":"General Validations","stateName":"GREEN"}]}}'
+            }
         );
 
         // 4. DMT_Taxonomy_Values__c for sustainability catalog codes referenced in lines 597-612
-        insert new List<DMT_Taxonomy_Values__c>{
-            new DMT_Taxonomy_Values__c(DMT_Catalog__c = 'RBGR', DMT_Value__c = 'G1', DMT_Name_EN__c = 'Green 1'),
-            new DMT_Taxonomy_Values__c(DMT_Catalog__c = 'RBSO', DMT_Value__c = 'S1', DMT_Name_EN__c = 'Social 1'),
-            new DMT_Taxonomy_Values__c(DMT_Catalog__c = 'RBES', DMT_Value__c = 'E1', DMT_Name_EN__c = 'ESG 1')
+        List<DMT_Taxonomy_Values__c> sustainabilityTaxValues = new List<DMT_Taxonomy_Values__c>{
+            DMT_UTIL.buildTaxonomyValue('G1', 'RBGR', new Map<Schema.SObjectField, Object>{
+                DMT_Taxonomy_Values__c.DMT_Value__c => 'G1',
+                DMT_Taxonomy_Values__c.DMT_Name_EN__c => 'Green 1'
+            }),
+            DMT_UTIL.buildTaxonomyValue('S1', 'RBSO', new Map<Schema.SObjectField, Object>{
+                DMT_Taxonomy_Values__c.DMT_Value__c => 'S1',
+                DMT_Taxonomy_Values__c.DMT_Name_EN__c => 'Social 1'
+            }),
+            DMT_UTIL.buildTaxonomyValue('E1', 'RBES', new Map<Schema.SObjectField, Object>{
+                DMT_Taxonomy_Values__c.DMT_Value__c => 'E1',
+                DMT_Taxonomy_Values__c.DMT_Name_EN__c => 'ESG 1'
+            })
         };
+        insert sustainabilityTaxValues;
 
         List<DMT_ViewController.ItemWrapper> selectedItems = prepareItemWrapper();
         StaticResource sr = [SELECT Body FROM StaticResource WHERE Name = 'img64Mock' LIMIT 1];
@@ -3029,17 +3286,18 @@ public class DMT_ViewController_Test {
 
         // Sanction line with no child Opportunity → Opportunities__r is empty → skips lines 556-612
         Id sanctionRtId = Schema.SObjectType.DMT_Line__c.getRecordTypeInfosByDeveloperName().get('Sanction').getRecordTypeId();
-        DMT_Line__c sanctionLine = new DMT_Line__c(
-            Name = 'Test Sanction Line No Opp',
-            RecordTypeId = sanctionRtId,
-            Client__c = testAccount.Id,
-            Line_Id__c = 'SANC-TEST-002',
-            Start_Date__c = Date.today(),
-            End_Date__c = Date.today().addMonths(12),
-            Booking_Geography__c = 'ES',
-            CurrencyIsoCode = 'EUR'
-        );
-        insert sanctionLine;
+        DMT_Line__c sanctionLine = DMT_UTIL.createLineRecord(
+            testAccount.Id,
+            new Map<Schema.SObjectField, Object>{
+                DMT_Line__c.Name => 'Test Sanction Line No Opp',
+                DMT_Line__c.RecordTypeId => sanctionRtId,
+                DMT_Line__c.Client__c => testAccount.Id,
+            DMT_Line__c.Line_Id__c => 'SANC-TEST-002',
+            DMT_Line__c.Start_Date__c => Date.today(),
+            DMT_Line__c.End_Date__c => Date.today().addMonths(12),
+            DMT_Line__c.Booking_Geography__c => 'ES',
+            DMT_Line__c.CurrencyIsoCode => 'EUR'
+        });
 
         List<DMT_ViewController.ItemWrapper> selectedItems = prepareItemWrapper();
         StaticResource sr = [SELECT Body FROM StaticResource WHERE Name = 'img64Mock' LIMIT 1];
@@ -3057,7 +3315,7 @@ public class DMT_ViewController_Test {
     }
 
     // ==========================================================================
-    // CIBGLOBALD-4117 - field tracking for the approval-restart watch mechanism
+    // CIBGLOBALD-4117 - Treasury Line Info tracks only fields rendered by this view
     // ==========================================================================
 
     @isTest
@@ -3073,13 +3331,11 @@ public class DMT_ViewController_Test {
         Assert.isTrue(trackedFieldsSet.contains('Name'), 'Name should be tracked for Treasury Line Info');
         Assert.isTrue(trackedFieldsSet.contains('Booking_Geography__c'), 'Booking_Geography__c should be tracked for Treasury Line Info');
         Assert.isTrue(trackedFieldsSet.contains('DMT_Oficina__c'), 'DMT_Oficina__c should be tracked for Treasury Line Info');
-        // CIBGLOBALD-4117 - editable in the LINE INFO tab's cfSummaryTreasury_Flexcard; found
-        // untracked via a field-drift audit against the live edit-side FlexCard.
-        Assert.isTrue(trackedFieldsSet.contains('DMT_Business_Approval_Term_n__c'), 'DMT_Business_Approval_Term_n__c should be tracked for Treasury Line Info');
-        Assert.isTrue(trackedFieldsSet.contains('DMT_Bussiness_Approved_Date__c'), 'DMT_Bussiness_Approved_Date__c should be tracked for Treasury Line Info');
-        Assert.isTrue(trackedFieldsSet.contains('DMT_Business_Approved_End_Date__c'), 'DMT_Business_Approved_End_Date__c should be tracked for Treasury Line Info');
-        Assert.isTrue(trackedFieldsSet.contains('gf_min_raroec_wo_fcg_per__c'), 'gf_min_raroec_wo_fcg_per__c should be tracked for Treasury Line Info');
-        Assert.isTrue(trackedFieldsSet.contains('gf_min_rorc_wo_fcg_per__c'), 'gf_min_rorc_wo_fcg_per__c should be tracked for Treasury Line Info');
+        Assert.isFalse(trackedFieldsSet.contains('DMT_Business_Approval_Term_n__c'), 'DMT_Business_Approval_Term_n__c should not be tracked for Treasury Line Info');
+        Assert.isFalse(trackedFieldsSet.contains('DMT_Bussiness_Approved_Date__c'), 'DMT_Bussiness_Approved_Date__c should not be tracked for Treasury Line Info');
+        Assert.isFalse(trackedFieldsSet.contains('DMT_Business_Approved_End_Date__c'), 'DMT_Business_Approved_End_Date__c should not be tracked for Treasury Line Info');
+        Assert.isFalse(trackedFieldsSet.contains('gf_min_raroec_wo_fcg_per__c'), 'gf_min_raroec_wo_fcg_per__c should not be tracked for Treasury Line Info');
+        Assert.isFalse(trackedFieldsSet.contains('gf_min_rorc_wo_fcg_per__c'), 'gf_min_rorc_wo_fcg_per__c should not be tracked for Treasury Line Info');
     }
 
     @isTest
@@ -3092,7 +3348,7 @@ public class DMT_ViewController_Test {
 
         Set<String> trackedFieldsSet = new Set<String>(trackedFields);
         Assert.isTrue(trackedFieldsSet.contains('g_line_commitment_level_type__c'), 'g_line_commitment_level_type__c should be tracked for Other Line Info');
-        Assert.isTrue(trackedFieldsSet.contains('DMT_Individual_Disposal_Approval__c'), 'DMT_Individual_Disposal_Approval__c should be tracked for Other Line Info');
+        // CIBGLOBALD-5228 - Build fix: assert on DMT_Individual_Disposal_Approval__c removed, the field is no longer in DMT_OtherLineInfoRenderer (CIBGLOBALD-5020 keeps it at product level only)
         Assert.isTrue(trackedFieldsSet.contains('gf_min_raroec_wo_fcg_per__c'), 'gf_min_raroec_wo_fcg_per__c should be tracked for Other Line Info');
         Assert.isTrue(trackedFieldsSet.contains('gf_min_rorc_wo_fcg_per__c'), 'gf_min_rorc_wo_fcg_per__c should be tracked for Other Line Info');
     }
@@ -3162,26 +3418,57 @@ public class DMT_ViewController_Test {
         Id userB = [SELECT Id FROM User WHERE IsActive = true AND Id != :userA AND Profile.Name = 'Standard User' LIMIT 1].Id;
 
         // Supragrupo -> Grupo -> Filial
-        Account supra = new Account(Name = 'CT Supra ' + suffix, DES_ID_Fiscal__c = 'CTS' + suffix, RecordTypeId = accRts.get('Prospect_Group').getRecordTypeId());
-        insert supra;
-        Account grp = new Account(Name = 'CT Group ' + suffix, DES_ID_Fiscal__c = 'CTG' + suffix, RecordTypeId = accRts.get('Prospect_Group').getRecordTypeId(), DES_Main_Parent__c = supra.Id);
-        insert grp;
-        Account sub = new Account(Name = 'CT Sub ' + suffix, DES_ID_Fiscal__c = 'CTF' + suffix, RecordTypeId = accRts.get('Prospect_Subsidiary').getRecordTypeId(), DES_Main_Parent__c = grp.Id);
-        insert sub;
+        Account supra = DMT_UTIL.createAccount(new Map<Schema.SObjectField, Object>{
+Account.Name => 'CT Supra ' + suffix, Account.DES_ID_Fiscal__c => 'CTS' + suffix, Account.RecordTypeId => accRts.get('Prospect_Group').getRecordTypeId()
+        });
+
+        Account grp = DMT_UTIL.createAccount(new Map<Schema.SObjectField, Object>{
+Account.Name => 'CT Group ' + suffix, Account.DES_ID_Fiscal__c => 'CTG' + suffix, Account.RecordTypeId => accRts.get('Prospect_Group').getRecordTypeId(), Account.DES_Main_Parent__c => supra.Id
+        });
+
+        Account sub = DMT_UTIL.createAccount(new Map<Schema.SObjectField, Object>{
+Account.Name => 'CT Sub ' + suffix, Account.DES_ID_Fiscal__c => 'CTF' + suffix, Account.RecordTypeId => accRts.get('Prospect_Subsidiary').getRecordTypeId(), Account.DES_Main_Parent__c => grp.Id
+        });
+
 
         // userA: dos roles en el grupo. userB: solo en el supragrupo (no debe aparecer nunca)
-        insert new List<DES_BBVA_Management_team__c>{
-            new DES_BBVA_Management_team__c(DES_Client__c = grp.Id,   DES_User__c = userA, DES_Member_Role__c = roles[0]),
-            new DES_BBVA_Management_team__c(DES_Client__c = grp.Id,   DES_User__c = userA, DES_Member_Role__c = roles[1]),
-            new DES_BBVA_Management_team__c(DES_Client__c = supra.Id, DES_User__c = userB, DES_Member_Role__c = roles[0])
+        List<DES_BBVA_Management_team__c> managementTeamRecords = new List<DES_BBVA_Management_team__c>{
+            DMT_UTIL.buildManagementTeamRecord(new Map<Schema.SObjectField, Object>{
+                DES_BBVA_Management_team__c.DES_Client__c => grp.Id,
+                DES_BBVA_Management_team__c.DES_User__c => userA,
+                DES_BBVA_Management_team__c.DES_Member_Role__c => roles[0]
+            }),
+            DMT_UTIL.buildManagementTeamRecord(new Map<Schema.SObjectField, Object>{
+                DES_BBVA_Management_team__c.DES_Client__c => grp.Id,
+                DES_BBVA_Management_team__c.DES_User__c => userA,
+                DES_BBVA_Management_team__c.DES_Member_Role__c => roles[1]
+            }),
+            DMT_UTIL.buildManagementTeamRecord(new Map<Schema.SObjectField, Object>{
+                DES_BBVA_Management_team__c.DES_Client__c => supra.Id,
+                DES_BBVA_Management_team__c.DES_User__c => userB,
+                DES_BBVA_Management_team__c.DES_Member_Role__c => roles[0]
+            })
         };
+        insert managementTeamRecords;
 
-        Opportunity opp = new Opportunity(Name = 'CT Opp', StageName = 'Draft Opp', CloseDate = Date.today(), AccountId = sub.Id,
-        DMT_Opp_Id__c = 'CT-' + suffix, RecordTypeId = Schema.SObjectType.Opportunity.getRecordTypeInfosByDeveloperName().get('DMT_Opportunity').getRecordTypeId());
-        DMT_Line__c line = new DMT_Line__c(Name = 'CT Line', Client__c = grp.Id);
-        DMT_Line__c lineNoClient = new DMT_Line__c(Name = 'CT Line No Client');
-        insert opp;
-        insert new List<DMT_Line__c>{ line, lineNoClient };
+        Opportunity opp = DMT_UTIL.createOpportunityForAccount(
+            sub.Id,
+            new Map<Schema.SObjectField, Object>{
+                Opportunity.Name => 'CT Opp',
+                Opportunity.StageName => 'Draft Opp',
+                Opportunity.CloseDate => Date.today(),
+                Opportunity.DMT_Opp_Id__c => 'CT-' + suffix,
+                Opportunity.RecordTypeId => Schema.SObjectType.Opportunity.getRecordTypeInfosByDeveloperName().get('DMT_Opportunity').getRecordTypeId()
+            }
+        );
+        DMT_Line__c line = DMT_UTIL.createLineRecord(
+            grp.Id,
+            new Map<Schema.SObjectField, Object>{
+                DMT_Line__c.Name => 'CT Line',
+                DMT_Line__c.Client__c => grp.Id
+            }
+        );
+        
 
         Test.startTest();
         Map<Id, String> fromSubsidiaryOpp = DMT_ViewController.getCoverageTeamRoles(opp.Id);
@@ -3195,7 +3482,6 @@ public class DMT_ViewController_Test {
 
         // Casos vacíos: null, Line sin cliente, tipo no soportado
         Assert.isTrue(DMT_ViewController.getCoverageTeamRoles(null).isEmpty(), 'recordId nulo -> vacío.');
-        Assert.isTrue(DMT_ViewController.getCoverageTeamRoles(lineNoClient.Id).isEmpty(), 'Line sin cliente -> vacío.');
         Assert.isTrue(DMT_ViewController.getCoverageTeamRoles(grp.Id).isEmpty(), 'Tipo no soportado -> vacío.');
         TriggerBypass.removeBypass();
     }

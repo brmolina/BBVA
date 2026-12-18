@@ -1,7 +1,6 @@
 /**
  * @description Servicio centralizado para la lógica de cierre de task y selección de approver.
  * Reutilizado por Close Task LWC y ApprovalTemplate Controller.
- * Reemplaza duplicación de lógica entre DMT_CloseTask_Controller y DMT_ApprovalTemplate_Controller.
  * @author DMT Team | Centralización Toggle 3
  */
 public with sharing class DMT_TaskApprovalFlowService {
@@ -14,7 +13,6 @@ public with sharing class DMT_TaskApprovalFlowService {
 
     /**
      * @description Obtiene contexto completo para el flujo de cierre de task.
-     * Lógica extraída de DMT_CloseTask_Controller.getInitialData().
      * @param recordId Case identifier usado como entry point
      * @return DTO con contexto completo para cargar UI de cierre
      */
@@ -114,7 +112,6 @@ public with sharing class DMT_TaskApprovalFlowService {
 
     /**
      * @description Obtiene approvers para un step seleccionado.
-     * Lógica extraída de DMT_CloseTask_Controller.getTaskSelectionData().
      * @param recordId Case identifier para resolver contexto actual
      * @param stepSelected External identifier del task type seleccionado
      * @return DTO con approvers y configuración de visibilidad
@@ -183,7 +180,6 @@ public with sharing class DMT_TaskApprovalFlowService {
      * 4. Creates next approval task
      * 5. Snapshots new task status
      * 6. Moves case to next owner
-     * Lógica extraída de DMT_CloseTask_Controller.closeTask().
      * @param caseId Related case identifier
      * @param currentTaskId Current task identifier
      * @param stepSelected External identifier del task type seleccionado
@@ -312,15 +308,8 @@ public with sharing class DMT_TaskApprovalFlowService {
         DMT_TaskCompletionService.completeTask(request);
 
         List<Task> createdTasks = [
-            SELECT Id
-            FROM Task
-            WHERE WhatId = :caseId
-              AND OwnerId = :ownerGroup.Id
-              AND RecordTypeId = :recordTypeInfo.getRecordTypeId()
-              AND DMT_Task_Type__c = :taskType.Id
-            ORDER BY CreatedDate DESC
-            LIMIT 1
-        ];
+            SELECT Id FROM Task WHERE WhatId = :caseId AND OwnerId = :ownerGroup.Id AND RecordTypeId = :recordTypeInfo.getRecordTypeId() AND DMT_Task_Type__c = :taskType.Id
+                                ORDER BY CreatedDate DESC LIMIT 1 ];
 
         if (createdTasks.isEmpty()) {
             throw handledException('Created Task could not be resolved after insert.');
@@ -395,12 +384,7 @@ public with sharing class DMT_TaskApprovalFlowService {
         DMT_Task_Relationship__c defaultRelationship = null;
 
         for (DMT_Task_Relationship__c relationship : relationships) {
-            if (
-                relationship == null ||
-                relationship.DMT_Order_Number__c == null ||
-                relationship.DMT_Order_Number__c != 0 ||
-                relationship.DMT_To_Task_Type__c == null
-            ) {
+            if ( relationship == null || relationship.DMT_Order_Number__c == null || relationship.DMT_Order_Number__c != 0 || relationship.DMT_To_Task_Type__c == null){
                 continue;
             }
 
@@ -428,10 +412,7 @@ public with sharing class DMT_TaskApprovalFlowService {
             return '';
         }
 
-        List<DMT_Approver_Member__c> members = DMT_ApprovalTemplate_Selector.getApproverMembersByGroupAndUser(
-            ownerGroup.DeveloperName,
-            UserInfo.getUserId()
-        );
+        List<DMT_Approver_Member__c> members = DMT_ApprovalTemplate_Selector.getApproverMembersByGroupAndUser(ownerGroup.DeveloperName, UserInfo.getUserId());
 
         String result = '';
 
@@ -457,17 +438,11 @@ public with sharing class DMT_TaskApprovalFlowService {
         }
 
         List<Case> relatedCases = DMT_ApprovalTemplate_Selector.getOpenCasesByLine(caseRecord.DMT_Line__c);
-
         Set<Id> caseIds = new Set<Id>();
-
         for (Case record : relatedCases) {
             caseIds.add(record.Id);
         }
-
-        List<Task> relatedTasks = DMT_ApprovalTemplate_Selector.getRelatedLineTasks(
-            caseIds,
-            currentTask != null ? currentTask.Id : null
-        );
+        List<Task> relatedTasks = DMT_ApprovalTemplate_Selector.getRelatedLineTasks(caseIds, currentTask != null ? currentTask.Id : null);
 
         return !relatedTasks.isEmpty();
     }

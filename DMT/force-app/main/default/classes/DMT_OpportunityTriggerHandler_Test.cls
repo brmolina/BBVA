@@ -1,5 +1,119 @@
 @IsTest
 public with sharing class DMT_OpportunityTriggerHandler_Test {
+    private class RiskEntryFixture {
+        Opportunity opp;
+        List<User> users;
+        List<DMT_Approver__c> teams = new List<DMT_Approver__c>();
+        Set<Id> originalIds = new Set<Id>();
+    }
+
+    private static RiskEntryFixture riskEntryFixture() {
+        RiskEntryFixture f = new RiskEntryFixture();
+        f.opp = [SELECT Id, OwnerId, RecordTypeId, StageName, Entific__c, DMT_Approver__c,
+            DMT_Booking_Unit_Risk_Analyst__c, DMT_ApproverGlobalBanker__c FROM Opportunity LIMIT 1];
+        Set<Id> existingUsers = new Set<Id>{f.opp.OwnerId};
+        for (DMT_TeamMember__c tm : [SELECT Id, User__c FROM DMT_TeamMember__c WHERE Opportunity__c = :f.opp.Id]) {
+            f.originalIds.add(tm.Id);
+            existingUsers.add(tm.User__c);
+        }
+        // User is a setup object available to tests; reuse active identities without changing them.
+        f.users = [SELECT Id, Name FROM User WHERE IsActive = true AND UserType = 'Standard'
+            AND Id NOT IN :existingUsers ORDER BY Id LIMIT 6];
+        Assert.areEqual(6, f.users.size(), 'Six distinct active identities are required');
+        DMT_Approver__c risk = DMT_Test_DataFactory.generateApproverRisk();
+        risk.DMT_Entific__c = f.opp.Entific__c;
+        update risk;
+        f.teams.add(risk);
+        for (Integer i = 1; i < 4; i++) {
+            f.teams.add(DMT_UTIL.createApproverRecord(new Map<Schema.SObjectField, Object>{
+                DMT_Approver__c.Name => 'RiskTeam4998' + i,
+                DMT_Approver__c.DMT_External_Id__c => 'RiskTeam4998' + i,
+                DMT_Approver__c.DMT_ApproverType__c => risk.DMT_ApproverType__c
+            }));
+        }
+        DMT_Approver_Type__c bankerType = DMT_UTIL.createApproverTypeRecord(new Map<Schema.SObjectField,Object>{DMT_Approver_Type__c.Name => 'Global Banker'});
+        f.teams[2].DMT_ApproverType__c = bankerType.Id;
+        f.teams[2].DMT_Is_Active__c = true;
+        update f.teams[2];
+        // Local exclusive, global exclusive, common member, prior participant, two excluded members.
+        List<List<Integer>> memberships = new List<List<Integer>>{
+            new List<Integer>{0,2,3}, new List<Integer>{1,2}, new List<Integer>{4}, new List<Integer>{5}};
+        for (Integer i = 0; i < 4; i++) {
+            for (Integer u : memberships[i]) {
+                DMT_UTIL.createApproverMemberRecord(new Map<Schema.SObjectField, Object>{
+                    DMT_Approver_Member__c.DMT_Approver__c => f.teams[i].Id,
+                    DMT_Approver_Member__c.DMT_User__c => f.users[u].Id,
+                    DMT_Approver_Member__c.DMT_Access_Level__c => 'Edit'
+                });
+            }
+        }
+        f.opp.DMT_ApproverGlobalBanker__c = f.teams[2].Id;
+        return f;
+    }
+
+    private static void assertRiskAdditions(RiskEntryFixture f, Set<Id> expectedUsers) {
+        Set<Id> actual = new Set<Id>();
+        for (DMT_TeamMember__c tm : [SELECT Id, User__c, AccessLevel__c, DMT_ApprovalEdit__c
+            FROM DMT_TeamMember__c WHERE Opportunity__c = :f.opp.Id]) {
+            if (f.originalIds.contains(tm.Id)) continue;
+            Assert.isFalse(actual.contains(tm.User__c), 'Duplicate participant');
+            actual.add(tm.User__c);
+            Assert.areEqual('Read', tm.AccessLevel__c, 'New participants must have Read access');
+            Assert.isFalse(tm.DMT_ApprovalEdit__c);
+        }
+        Assert.areEqual(expectedUsers, actual, 'Exact new participants; excludes other approvers');
+    }
+
+    @IsTest
+    static void riskEntryDeduplicatesAndPreservesExistingParticipant() {
+        RiskEntryFixture f = riskEntryFixture();
+        DMT_TeamMember__c prior = new DMT_TeamMember__c(Opportunity__c=f.opp.Id,
+            User__c=f.users[3].Id, Name=f.users[3].Name, AccessLevel__c='Edit',
+            Team_Role__c='approver', DMT_ApprovalEdit__c=true);
+        insert prior;
+        f.originalIds.add(prior.Id);
+        f.opp.DMT_Booking_Unit_Risk_Analyst__c = f.teams[0].Id;
+        f.opp.DMT_Approver__c = f.teams[1].Id;
+        f.opp.StageName = 'Proposal';
+        update f.opp;
+        Assert.areEqual('Proposal', [SELECT StageName FROM Opportunity WHERE Id=:f.opp.Id].StageName);
+        assertRiskAdditions(f, new Set<Id>());
+        Test.startTest();
+        f.opp.StageName = 'Approval';
+        update f.opp; // Real transition: no handler invocation and no trigger bypass.
+        Test.stopTest();
+        Assert.areEqual('Approval', [SELECT StageName FROM Opportunity WHERE Id=:f.opp.Id].StageName);
+        assertRiskAdditions(f, new Set<Id>{f.users[0].Id,f.users[1].Id,f.users[2].Id});
+        List<DMT_TeamMember__c> retained = [SELECT Id,AccessLevel__c,DMT_ApprovalEdit__c,Team_Role__c
+            FROM DMT_TeamMember__c WHERE Opportunity__c=:f.opp.Id AND User__c=:f.users[3].Id];
+        Assert.areEqual(1,retained.size());
+        Assert.areEqual(prior.Id,retained[0].Id);
+        Assert.areEqual('Edit',retained[0].AccessLevel__c);
+        Assert.isTrue(retained[0].DMT_ApprovalEdit__c);
+        Assert.areEqual(prior.Team_Role__c,retained[0].Team_Role__c);
+    }
+
+    @IsTest
+    static void riskEntryIgnoresGlobalBankerAndMissingApprovers() {
+        RiskEntryFixture f = riskEntryFixture();
+        Opportunity previous = f.opp.clone(true,false,false,false);
+        previous.StageName = 'Proposal';
+        f.opp.StageName = 'Approval';
+        Test.startTest();
+        for (Integer scenario = 0; scenario < 3; scenario++) {
+            f.opp.DMT_Booking_Unit_Risk_Analyst__c = scenario == 0 ? f.teams[0].Id : null;
+            f.opp.DMT_Approver__c = scenario == 1 ? f.teams[1].Id : null;
+            new DMT_OpportunityTriggerHandler().addRiskParticipantsOnApprovalEntry(
+                new List<Opportunity>{f.opp}, new Map<Id,Opportunity>{f.opp.Id=>previous});
+            Set<Id> expected = scenario == 0 ? new Set<Id>{f.users[0].Id,f.users[2].Id,f.users[3].Id}
+                : scenario == 1 ? new Set<Id>{f.users[1].Id,f.users[2].Id} : new Set<Id>();
+            assertRiskAdditions(f, expected);
+            delete [SELECT Id FROM DMT_TeamMember__c WHERE Opportunity__c=:f.opp.Id AND Id NOT IN :f.originalIds];
+        }
+        Test.stopTest();
+        assertRiskAdditions(f,new Set<Id>());
+    }
+
     private static final DMT_UtilTestClass DMT_UTIL = new DMT_UtilTestClass();
     private static final DES_UtilTestClass DES_UTIL = new DES_UtilTestClass();
     private static final Id CASE_RT_APPROVAL_ID = Schema.SObjectType.Case.getRecordTypeInfosByDeveloperName().get('Approval').getRecordTypeId();
@@ -27,6 +141,254 @@ public with sharing class DMT_OpportunityTriggerHandler_Test {
                 DMT_Opportunity_Client__c.Counterpart__c => 'Corporates'
             }
         );
+    }
+
+    // Changes beeen made for CIBGLOBALD-5263: Exercise one-off product dates on a Closed Won transition.
+    @IsTest
+    static void rebaseProductDatesOnlyOnClosedWon() {
+        Opportunity opp = [
+            SELECT Id, RecordTypeId, StageName, DMT_Initial_Date_Changed__c,
+                   DMT_Maturity_Date_Changed__c, DMT_DATE_Initial_Date__c, DMT_DATE_Maturity_Date__c
+            FROM Opportunity LIMIT 1
+        ];
+        OpportunityLineItem product = [
+            SELECT Id, gf_initial_date__c, gf_maturity_date__c, DMT_Line_Oneoffdeal__c
+            FROM OpportunityLineItem WHERE OpportunityId = :opp.Id LIMIT 1
+        ];
+        Date originalStart = Date.today().addDays(-30);
+        product.gf_initial_date__c = originalStart;
+        product.gf_maturity_date__c = originalStart.addDays(365);
+        product.DMT_Line_Oneoffdeal__c = 'One-off deal';
+        update product;
+
+        Opportunity previous = opp.clone(true, false, false, false);
+        previous.StageName = 'Ready to close';
+        opp.StageName = 'Closed Won';
+        DMT_OpportunityTriggerHandler handler = new DMT_OpportunityTriggerHandler();
+        Test.startTest();
+        Integer queriesAtStart = Limits.getQueries();
+        Integer dmlAtStart = Limits.getDmlStatements();
+        handler.rebaseProductDatesOnClosedWon(
+            new List<Opportunity>{opp}, new Map<Id, Opportunity>{opp.Id => previous}
+        );
+        Assert.areEqual(1, Limits.getQueries() - queriesAtStart, 'One product query in before update');
+        Assert.areEqual(dmlAtStart, Limits.getDmlStatements(), 'Before update must not write children');
+        DMT_OpportunityLineItemHandler.skipOpportunityDateSyncFor.add(product.Id);
+        try {
+            handler.saveRebasedProductDates(
+                new List<Opportunity>{opp}, new Map<Id, Opportunity>{opp.Id => previous}
+            );
+            Assert.isTrue(DMT_OpportunityLineItemHandler.skipOpportunityDateSyncFor.contains(product.Id),
+                'A nested update must preserve the caller date-sync guard');
+        } finally {
+            DMT_OpportunityLineItemHandler.skipOpportunityDateSyncFor.remove(product.Id);
+        }
+        Test.stopTest();
+
+        OpportunityLineItem rebased = [
+            SELECT gf_initial_date__c, gf_maturity_date__c
+            FROM OpportunityLineItem WHERE Id = :product.Id
+        ];
+        Integer mappedDuration = Integer.valueOf(
+            DMT_OppToSanctionUtils.toMaxAllowedEndTermPicklistValue(originalStart, originalStart.addDays(365))
+        );
+        Assert.areEqual(Date.today(), rebased.gf_initial_date__c);
+        Assert.areEqual(Date.today().addDays(mappedDuration), rebased.gf_maturity_date__c);
+        Assert.areEqual(previous.DMT_DATE_Initial_Date__c, opp.DMT_DATE_Initial_Date__c,
+            'Product rebasing must not change the parent initial date in Apex');
+        Assert.areEqual(previous.DMT_DATE_Maturity_Date__c, opp.DMT_DATE_Maturity_Date__c,
+            'Product rebasing must not change the parent maturity date in Apex');
+
+        Integer queriesBefore = Limits.getQueries();
+        handler.rebaseProductDatesOnClosedWon(
+            new List<Opportunity>{opp}, new Map<Id, Opportunity>{opp.Id => opp}
+        );
+        Assert.areEqual(queriesBefore, Limits.getQueries(), 'No query when the stage has not changed');
+    }
+
+    // Changes beeen made for CIBGLOBALD-5263: Exercise line-tenor dates with a future product start.
+    @IsTest
+    static void rebaseLineProductPreservesFutureStartAndTenor() {
+        Opportunity opp = [
+            SELECT Id, RecordTypeId, StageName, DMT_Initial_Date_Changed__c,
+                   DMT_Maturity_Date_Changed__c, DMT_DATE_Initial_Date__c, DMT_DATE_Maturity_Date__c
+            FROM Opportunity LIMIT 1
+        ];
+        OpportunityLineItem product = [
+            SELECT Id, gf_initial_date__c, gf_maturity_date__c,
+                   DMT_Line_Oneoffdeal__c, DMT_Line_Tenor__c
+            FROM OpportunityLineItem WHERE OpportunityId = :opp.Id LIMIT 1
+        ];
+        Date futureStart = Date.today().addDays(20);
+        product.gf_initial_date__c = futureStart;
+        product.gf_maturity_date__c = futureStart.addDays(10);
+        product.DMT_Line_Oneoffdeal__c = 'Line';
+        product.DMT_Line_Tenor__c = 366;
+        update product;
+
+        Opportunity previous = opp.clone(true, false, false, false);
+        previous.StageName = 'Ready to close';
+        opp.StageName = 'Closed Won';
+        Test.startTest();
+        new DMT_OpportunityTriggerHandler().rebaseProductDatesOnClosedWon(
+            new List<Opportunity>{opp}, new Map<Id, Opportunity>{opp.Id => previous}
+        );
+        new DMT_OpportunityTriggerHandler().saveRebasedProductDates(
+            new List<Opportunity>{opp}, new Map<Id, Opportunity>{opp.Id => previous}
+        );
+        Test.stopTest();
+
+        OpportunityLineItem rebased = [
+            SELECT gf_initial_date__c, gf_maturity_date__c, DMT_Line_Tenor__c
+            FROM OpportunityLineItem WHERE Id = :product.Id
+        ];
+        Assert.areEqual(futureStart, rebased.gf_initial_date__c);
+        Assert.areEqual(futureStart.addDays(366), rebased.gf_maturity_date__c);
+        Assert.areEqual(366, rebased.DMT_Line_Tenor__c);
+        Assert.areEqual(previous.DMT_DATE_Initial_Date__c, opp.DMT_DATE_Initial_Date__c,
+            'Line product rebasing must not change the parent initial date in Apex');
+        Assert.areEqual(previous.DMT_DATE_Maturity_Date__c, opp.DMT_DATE_Maturity_Date__c,
+            'Line product rebasing must not change the parent maturity date in Apex');
+
+        Integer queriesBefore = Limits.getQueries();
+        Integer dmlBefore = Limits.getDmlStatements();
+        DMT_OpportunityTriggerHandler handler = new DMT_OpportunityTriggerHandler();
+        handler.rebaseProductDatesOnClosedWon(
+            new List<Opportunity>{opp}, new Map<Id, Opportunity>{opp.Id => previous}
+        );
+        handler.saveRebasedProductDates(
+            new List<Opportunity>{opp}, new Map<Id, Opportunity>{opp.Id => previous}
+        );
+        Assert.areEqual(1, Limits.getQueries() - queriesBefore, 'One read when dates already match');
+        Assert.areEqual(dmlBefore, Limits.getDmlStatements(), 'Do not fire child automation for unchanged dates');
+    }
+
+    // Changes beeen made for CIBGLOBALD-5263: Exclude 200 undated products from query rows and child DML.
+    @IsTest
+    static void rebaseBulkProductsIgnoresEmptyDates() {
+        Opportunity opp = [
+            SELECT Id, RecordTypeId, StageName, DMT_Initial_Date_Changed__c,
+                   DMT_Maturity_Date_Changed__c, DMT_DATE_Initial_Date__c, DMT_DATE_Maturity_Date__c
+            FROM Opportunity LIMIT 1
+        ];
+        OpportunityLineItem existing = [
+            SELECT Id, PricebookEntryId FROM OpportunityLineItem WHERE OpportunityId = :opp.Id LIMIT 1
+        ];
+        Date originalStartDate = opp.DMT_DATE_Initial_Date__c;
+        Date originalMaturityDate = opp.DMT_DATE_Maturity_Date__c;
+        List<OpportunityLineItem> products = new List<OpportunityLineItem>();
+        for (Integer i = 0; i < 200; i++) {
+            products.add(new OpportunityLineItem(
+                OpportunityId = opp.Id, PricebookEntryId = existing.PricebookEntryId,
+                Quantity = 1, UnitPrice = 1
+            ));
+        }
+        TriggerBypass.setBypass();
+        try {
+            delete existing;
+            insert products;
+        } finally {
+            TriggerBypass.removeBypass();
+        }
+        Assert.areEqual(200, [SELECT COUNT() FROM OpportunityLineItem WHERE OpportunityId = :opp.Id]);
+        opp.DMT_Initial_Date_Changed__c = false;
+        opp.DMT_Maturity_Date_Changed__c = false;
+        Opportunity previous = opp.clone(true, false, false, false);
+        previous.StageName = 'Ready to close';
+        opp.StageName = 'Closed Won';
+        DMT_OpportunityTriggerHandler handler = new DMT_OpportunityTriggerHandler();
+
+        Test.startTest();
+        Integer initialQueries = Limits.getQueries();
+        Integer initialQueryRows = Limits.getQueryRows();
+        Integer initialDml = Limits.getDmlStatements();
+        handler.rebaseProductDatesOnClosedWon(
+            new List<Opportunity>{opp}, new Map<Id, Opportunity>{opp.Id => previous}
+        );
+        Assert.areEqual(1, Limits.getQueries() - initialQueries, 'One query for the parent');
+        Assert.areEqual(initialQueryRows, Limits.getQueryRows(), 'Exclude all 200 products without dates');
+        handler.saveRebasedProductDates(
+            new List<Opportunity>{opp}, new Map<Id, Opportunity>{opp.Id => previous}
+        );
+        Assert.areEqual(1, Limits.getQueries() - initialQueries, 'No child automation for empty dates');
+        Assert.areEqual(initialDml, Limits.getDmlStatements(), 'No redundant DML for 200 undated products');
+        Assert.areEqual(originalStartDate, opp.DMT_DATE_Initial_Date__c);
+        Assert.areEqual(originalMaturityDate, opp.DMT_DATE_Maturity_Date__c);
+        Test.stopTest();
+    }
+
+    // Changes been made for CIBGLOBALD-5263: Verify parent sanction expiry, shared-sanction deduplication and unchanged-stage guards.
+    @IsTest
+    static void expireParentSanctionOnRenewalWonDeduplicatesUpdates() {
+        Opportunity parent = [SELECT Id, RecordTypeId FROM Opportunity LIMIT 1];
+        DMT_Line__c sanction;
+        Boolean previousBypass = TriggerBypass.bypassTrigger;
+        try {
+            TriggerBypass.setBypass();
+            sanction = DMT_UTIL.createLineRecord(null, new Map<Schema.SObjectField, Object>{
+                DMT_Line__c.Name => 'Parent sanction expiry test',
+                DMT_Line__c.RecordTypeId => DMT_UtilTestClassConstants.DEFAULT_TREASURY_LINE_RECORD_TYPE_ID,
+                DMT_Line__c.Start_Date__c => Date.today().addDays(-30),
+                DMT_Line__c.End_Date__c => Date.today().addYears(1)
+            });
+            update new Opportunity(Id = parent.Id, DMT_Sanction__c = sanction.Id);
+
+            // Changes been made for CIBGLOBALD-5263: Build Draft renewal records before obtaining Salesforce-generated IDs.
+            Opportunity firstRenewal = DMT_UTIL.buildOpportunity(null, new Map<Schema.SObjectField, Object>{
+                // Changes been made for CIBGLOBALD-5263: Give the first renewal a distinct business code instead of the shared utility default.
+                Opportunity.DMT_Opp_Id__c => '5263-FIRST-' + parent.Id,
+                Opportunity.RecordTypeId => parent.RecordTypeId,
+                Opportunity.StageName => 'Draft',
+                Opportunity.DMT_Parent_Opportunity__c => parent.Id,
+                Opportunity.DMT_DATE_Initial_Date__c => Date.today()
+            });
+            // Changes been made for CIBGLOBALD-5263: Insert both renewal fixtures in one DML statement instead of hardcoding IDs.
+            Opportunity secondRenewal = firstRenewal.clone(false, false, false, false);
+            // Changes been made for CIBGLOBALD-5263: Replace the cloned business code to prevent duplicate values during bulk insertion.
+            secondRenewal.DMT_Opp_Id__c = '5263-SECOND-' + parent.Id;
+            secondRenewal.DMT_DATE_Initial_Date__c = Date.today().addDays(-5);
+            List<Opportunity> renewals = new List<Opportunity>{firstRenewal, secondRenewal};
+            insert renewals;
+            Map<Id, Opportunity> previousById = new Map<Id, Opportunity>();
+            for (Opportunity renewal : renewals) {
+                // Changes been made for CIBGLOBALD-5263: Simulate the Closed Won transition using persisted fixture IDs.
+                Opportunity previousRenewal = renewal.clone(true, false, false, false);
+                previousById.put(renewal.Id, previousRenewal);
+                renewal.StageName = 'Closed Won';
+            }
+            DMT_OpportunityTriggerHandler handler = new DMT_OpportunityTriggerHandler();
+
+            Test.startTest();
+            Integer queriesBefore = Limits.getQueries();
+            Integer dmlBefore = Limits.getDmlStatements();
+            handler.expireParentSanctionOnRenewalWon(renewals, new Map<Id, Opportunity>(renewals));
+            Assert.areEqual(queriesBefore, Limits.getQueries(), 'Unchanged stages must not query parents');
+            Assert.areEqual(dmlBefore, Limits.getDmlStatements(), 'Unchanged stages must not expire sanctions');
+
+            // Changes been made for CIBGLOBALD-5263: Validate persisted expiry without counting downstream line automation as handler work.
+            handler.expireParentSanctionOnRenewalWon(renewals, previousById);
+            DMT_Line__c expiredSanction = [
+                SELECT Start_Date__c, End_Date__c, DMT_isEsxpired__c
+                FROM DMT_Line__c
+                WHERE Id = :sanction.Id
+            ];
+            Assert.areEqual(Date.today().addDays(-6), expiredSanction.End_Date__c,
+                'Use the earliest renewal start minus one day');
+            Assert.areEqual(Date.today().addDays(-30), expiredSanction.Start_Date__c,
+                'Preserve the existing valid start date');
+            Assert.isTrue(expiredSanction.DMT_isEsxpired__c, 'The parent sanction must be expired');
+
+            // Changes been made for CIBGLOBALD-5263: Measure the single parent query on the no-write path to exclude DML automation.
+            queriesBefore = Limits.getQueries();
+            dmlBefore = Limits.getDmlStatements();
+            handler.expireParentSanctionOnRenewalWon(renewals, previousById);
+            Assert.areEqual(1, Limits.getQueries() - queriesBefore,
+                'Resolve already expired sanction dates in one query without downstream DML automation');
+            Assert.areEqual(dmlBefore, Limits.getDmlStatements(), 'Already expired sanctions must not be updated');
+            Test.stopTest();
+        } finally {
+            TriggerBypass.bypassTrigger = previousBypass;
+        }
     }
 
     @isTest

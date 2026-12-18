@@ -20,9 +20,13 @@ public with sharing class DMT_Risk_Line_Term_TriggerHandler extends DMT_TriggerH
     }
     public override void beforeDelete(){}
 
-    public override void afterInsert(){}
+    public override void afterInsert(){
+        new DMT_Line_Helper().refreshSanctionConsolidatedLinesForRiskTerms(this.lstNew, null);
+    }
 
-    public override void afterUpdate(){}
+    public override void afterUpdate(){
+        new DMT_Line_Helper().refreshSanctionConsolidatedLinesForRiskTerms(this.lstNew, this.mapOld);
+    }
 
     public override void afterDelete(){}
 

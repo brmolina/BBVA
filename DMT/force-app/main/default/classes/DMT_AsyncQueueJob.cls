@@ -44,22 +44,8 @@ public class DMT_AsyncQueueJob implements Queueable, Database.AllowsCallouts {
             return;
         }
 
-        // CIBGLOBALD-4117 - at most one DMT_CalloutTrackableCheckPayload dispatched inline per
-        // execute() call - two of these landing in the same transaction can throw "You have
-        // uncommitted work pending" (a managed package's post-callout DML). Extras are re-buffered
-        // for the trailing flush() below instead, so each gets its own fresh transaction.
-        List<DMT_AsyncPayload> toDispatchNow = new List<DMT_AsyncPayload>();
-        Boolean calloutTrackableCheckAlreadyClaimed = false;
-        for (DMT_AsyncPayload p : payloads) {
-            if (p instanceof DMT_CalloutTrackableCheckPayload) {
-                if (calloutTrackableCheckAlreadyClaimed) {
-                    DMT_AsyncOrchestrator.enqueue(p);
-                    continue;
-                }
-                calloutTrackableCheckAlreadyClaimed = true;
-            }
-            toDispatchNow.add(p);
-        }
+        // CIBGLOBALD-4872 - Enhancement fix to existing process: the CIBGLOBALD-4117 rule (one DMT_CalloutTrackableCheckPayload / DMT_DynamicMapperPayload inline) now applies to every DMT_AsyncCalloutPayload, and that payload runs first
+        List<DMT_AsyncPayload> toDispatchNow = selectInlinePayloads(payloads);
 
         List<DMT_LogExceptionPayload> logsFoundInList = new List<DMT_LogExceptionPayload>();
         List<DMT_LogExceptionPayload> newlyCaughtErrors = new List<DMT_LogExceptionPayload>();
@@ -95,5 +81,36 @@ public class DMT_AsyncQueueJob implements Queueable, Database.AllowsCallouts {
         
         // Flush any new functional tasks generated during this queueable run
         DMT_AsyncOrchestrator.flush();
+    }
+
+    /**
+     * @description CIBGLOBALD-4872 - Payloads this execution dispatches inline: the first DMT_AsyncCalloutPayload goes
+     *              first, so its callout runs before any DML of this transaction, followed by the payloads without
+     *              callouts. Every other DMT_AsyncCalloutPayload goes back to DMT_AsyncOrchestrator: the trailing flush()
+     *              gives each its own transaction. Two callouts in one transaction fail with "You have uncommitted
+     *              work pending" when the first one's handler saves data (or a managed package logs) before the
+     *              second callout.
+     */
+    @TestVisible
+    private static List<DMT_AsyncPayload> selectInlinePayloads(List<DMT_AsyncPayload> payloads) {
+        List<DMT_AsyncPayload> withoutCallout = new List<DMT_AsyncPayload>();
+        DMT_AsyncPayload calloutPayload;
+        for (DMT_AsyncPayload p : payloads) {
+            if (p instanceof DMT_AsyncCalloutPayload) {
+                if (calloutPayload != null) {
+                    DMT_AsyncOrchestrator.enqueue(p);
+                    continue;
+                }
+                calloutPayload = p;
+                continue;
+            }
+            withoutCallout.add(p);
+        }
+        List<DMT_AsyncPayload> toDispatchNow = new List<DMT_AsyncPayload>();
+        if (calloutPayload != null) {
+            toDispatchNow.add(calloutPayload);
+        }
+        toDispatchNow.addAll(withoutCallout);
+        return toDispatchNow;
     }
 }

@@ -1,0 +1,408 @@
+public without sharing class DMT_NBC_OppClientRenderer_GTB_Local implements DMT_ViewRenderer, DMT_FieldTrackableRenderer, DMT_MultiObjectFieldTrackableRenderer, DMT_CalloutTrackableRenderer {
+
+    private class ValidationApproverData {
+        String approverName;
+        String industryName;
+    }
+
+    // ====================================================================================================
+    // DATA WRAPPER (centralizes values)
+    // ====================================================================================================
+    private class OppClientData {
+
+        public String clientGroup;
+        public String sectorHeadLbl;
+        public String industryLbl;
+        public String externalRating;
+        public String productArea;
+        public String internalRatingScoringHtml;
+        public String typeOfDealHtml;
+        public String triHtml;
+        public String bookingHtml;
+        public String tenorHtml;
+        public String currencyCodeHtml;
+        public String bbvaCommitHtml;
+        public String allInDrawnHtml;
+        public String capitalActionHtml;
+        public String bankerNameHtml;
+
+        public OppClientData(DMT_ViewController.LineDataWrapper data) {
+            this.clientGroup = getClientGroupString(data);
+            String lookupSectorHeadId = data.oppClient.DMT_Sector_Head_LKP__c;
+            String lookupSectorHead = data.oppClient.DMT_Sector_Head_LKP__r != null
+                ? DMT_FormattingUtils.checkNull(data.oppClient.DMT_Sector_Head_LKP__r.Name)
+                : '';
+            String defaultIndustry = Util_Picklist.getLabelFromAPI('DMT_Opportunity_Client__c', 'DMT_Industry__c').get(data.oppClient.DMT_Industry__c);
+            ValidationApproverData lookupData = parseLookupSectorHeadData(lookupSectorHead);
+            String validationResult = getValidationResult(data, lookupSectorHeadId);
+            this.sectorHeadLbl = buildSectorHeadLabel(lookupData, validationResult, lookupSectorHead);
+            String lookupIndustry = lookupData != null ? lookupData.industryName : null;
+            this.industryLbl = String.isNotBlank(lookupIndustry) ? lookupIndustry : DMT_FormattingUtils.checkNull(defaultIndustry);
+
+            this.externalRating = DMT_FormattingUtils.checkNull(data.oppClient.DMT_External_Rating_SP__c)
+                + ' / ' + DMT_FormattingUtils.checkNull(data.oppClient.DMT_External_Rating_Moodys__c)
+                + ' / ' + DMT_FormattingUtils.checkNull(data.oppClient.DMT_External_Rating_Fitch__c);
+            this.productArea = DMT_FormattingUtils.checkNull(data.opportunity.DMT_Product_Area__c);
+
+            String intRating = DMT_FormattingUtils.checkNull(data.oppClient.g_upd_lmscl_internal_ratg_type__c);
+            String scoring = DMT_FormattingUtils.checkNull(data.oppClient.DMT_Scoring__c);
+            this.internalRatingScoringHtml = intRating + (String.isNotBlank(intRating) && String.isNotBlank(scoring) ? '<br/>' : '') + scoring;
+
+            this.typeOfDealHtml = DMT_FormattingUtils.checkNull(data.opportunity.Name);
+            this.triHtml = DMT_FormattingUtils.checkNull(data.toolkitData.tri) + ' / ' + DMT_FormattingUtils.checkNull(data.toolkitData.positioning);
+            this.bookingHtml = DMT_FormattingUtils.checkNull(data.oppBookingGeography);
+            this.tenorHtml = DMT_FormattingUtils.checkNull(data.opportunity.DMT_Tenor__c);
+            this.currencyCodeHtml = DMT_FormattingUtils.checkNull(data.opportunity.DMT_CurrencyText__c);
+            this.bbvaCommitHtml = DMT_FormattingUtils.checkNull(DMT_FormattingUtils.toMillions(data.opportunity.DMT_CUR_Notional_Amount__c));
+            this.allInDrawnHtml = DMT_NBC_ProfitabilityHelper.getOpportunityAllInDisplay(data.featuresList, false);
+            this.capitalActionHtml = DMT_FormattingUtils.checkNull(data.opportunity.DMT_Capital_Action__c);
+            this.bankerNameHtml = DMT_FormattingUtils.checkNull(data.opportunity.DMT_GlobalBanker__c);
+        }
+
+        // ====================================================================================================
+        // HELPER METHODS
+        // ====================================================================================================
+
+        public String getClientGroupString(DMT_ViewController.LineDataWrapper data) {
+            if (data.opportunity.AccountId == null) return '';
+
+            String groupName = data.clientGroupName != null ? data.clientGroupName : '';
+            String accountName = data.opportunity.Account != null && data.opportunity.Account.Name != null
+                ? data.opportunity.Account.Name
+                : '';
+
+            if (String.isBlank(groupName)) return accountName;
+            if (String.isBlank(accountName) || groupName.contains(accountName)) return groupName;
+            return groupName + ' - ' + accountName;
+        }
+
+        private ValidationApproverData parseLookupSectorHeadData(String lookupSectorHeadName) {
+            ValidationApproverData result = new ValidationApproverData();
+            String approverText = DMT_FormattingUtils.checkNull(lookupSectorHeadName).trim();
+
+            if (String.isBlank(approverText)) {
+                return result;
+            }
+
+            Integer sep = approverText.lastIndexOf(' - ');
+            if (sep > 0) {
+                result.industryName = approverText.substring(0, sep).trim();
+                result.approverName = approverText.substring(sep + 3).trim();
+                return result;
+            }
+
+            sep = approverText.lastIndexOf(' | ');
+            if (sep > 0) {
+                result.industryName = approverText.substring(0, sep).trim();
+                result.approverName = approverText.substring(sep + 3).trim();
+                return result;
+            }
+
+            Integer openParen = approverText.lastIndexOf('(');
+            if (openParen > 0 && approverText.endsWith(')')) {
+                result.approverName = approverText.substring(0, openParen).trim();
+                result.industryName = approverText.substring(openParen + 1, approverText.length() - 1).trim();
+                return result;
+            }
+
+            result.approverName = approverText;
+            return result;
+        }
+
+        private String getValidationResult(DMT_ViewController.LineDataWrapper data, String sectorHeadApproverId) {
+            String resultByApproverGroup = getLatestCompletedResultByApproverGroup(data, sectorHeadApproverId);
+            if (String.isNotBlank(resultByApproverGroup)) {
+                return resultByApproverGroup;
+            }
+
+            // Fallback to current behavior when there is no matching completed task.
+            DMT_Case_Steps_Controller.WRAPPER_Step step = getFirstPassportStepWithApprover(data);
+            return step == null
+                ? ''
+                : DMT_FormattingUtils.checkNull(step.result).trim();
+        }
+
+        private String getLatestCompletedResultByApproverGroup(DMT_ViewController.LineDataWrapper data, String sectorHeadApproverId) {
+            if (data == null || data.opportunity == null || String.isBlank(data.opportunity.Id) || String.isBlank(sectorHeadApproverId)) {
+                return '';
+            }
+
+            String groupDeveloperName = getApproverGroupDeveloperName(sectorHeadApproverId);
+            if (String.isBlank(groupDeveloperName)) {
+                return '';
+            }
+
+            Task latestCompletedTask = getLatestCompletedApprovalTaskForGroup(data.opportunity.Id, groupDeveloperName);
+            if (latestCompletedTask == null) {
+                return '';
+            }
+
+            return getTaskResultLabel(latestCompletedTask);
+        }
+
+        private String getApproverGroupDeveloperName(String sectorHeadApproverId) {
+            List<DMT_Approver__c> approvers = [
+                SELECT DMT_Group__c
+                FROM DMT_Approver__c
+                WHERE Id = :sectorHeadApproverId
+                LIMIT 1
+            ];
+            return approvers.isEmpty()
+                ? ''
+                : DMT_FormattingUtils.checkNull(approvers[0].DMT_Group__c).trim();
+        }
+
+        private Task getLatestCompletedApprovalTaskForGroup(String opportunityId, String groupDeveloperName) {
+            List<Task> tasks = [
+                SELECT DMT_Step_Result__c,
+                    DMT_Task_Type__r.DMT_Yes_Flag__c,
+                    DMT_Task_Type__r.DMT_No_Flag__c,
+                    DMT_Task_Type__r.DMT_NA_Flag__c
+                FROM Task
+                WHERE WhatId IN (
+                    SELECT Id
+                    FROM Case
+                    WHERE Opportunity_Id__c = :opportunityId
+                )
+                AND Status = 'Completed'
+                AND RecordType.DeveloperName = 'DMT_Step_Approval'
+                AND OwnerId IN (
+                    SELECT Id
+                    FROM Group
+                    WHERE DeveloperName = :groupDeveloperName
+                )
+                ORDER BY DMT_Completed_Date_Time__c DESC, CompletedDateTime DESC, CreatedDate DESC
+                LIMIT 1
+            ];
+            return tasks.isEmpty() ? null : tasks[0];
+        }
+
+        private String getTaskResultLabel(Task taskRecord) {
+            String rawResult = DMT_FormattingUtils.checkNull(taskRecord.DMT_Step_Result__c).trim();
+            if (rawResult == 'Yes') {
+                return DMT_FormattingUtils.checkNull(taskRecord.DMT_Task_Type__r != null ? taskRecord.DMT_Task_Type__r.DMT_Yes_Flag__c : '').trim();
+            }
+            if (rawResult == 'No') {
+                return DMT_FormattingUtils.checkNull(taskRecord.DMT_Task_Type__r != null ? taskRecord.DMT_Task_Type__r.DMT_No_Flag__c : '').trim();
+            }
+            if (rawResult == 'NA') {
+                return DMT_FormattingUtils.checkNull(taskRecord.DMT_Task_Type__r != null ? taskRecord.DMT_Task_Type__r.DMT_NA_Flag__c : '').trim();
+            }
+            return '';
+        }
+
+        private DMT_Case_Steps_Controller.WRAPPER_Step getFirstPassportStepWithApprover(DMT_ViewController.LineDataWrapper data) {
+            if (data == null || data.allsteps == null || data.allsteps.isEmpty()) {
+                return null;
+            }
+
+            for (DMT_Case_Steps_Controller.WRAPPER_Step feature : data.allsteps) {
+                if (feature == null || (feature.featureType != 'passport' && feature.featureType != null)) {
+                    continue;
+                }
+
+                if (String.isNotBlank(feature.approver)) {
+                    return feature;
+                }
+
+                if (feature.subitems != null) {
+                    for (DMT_Case_Steps_Controller.WRAPPER_Step subitem : feature.subitems) {
+                        if (subitem != null && String.isNotBlank(subitem.approver)) {
+                            return subitem;
+                        }
+                    }
+                }
+            }
+
+            return null;
+        }
+
+        private String buildSectorHeadLabel(ValidationApproverData lookupData, String validationResult, String fallback) {
+            if (lookupData == null || String.isBlank(lookupData.approverName)) {
+                return fallback;
+            }
+            return String.isNotBlank(validationResult)
+                ? lookupData.approverName + ' - ' + validationResult
+                : lookupData.approverName;
+        }
+    }
+
+    public List<String> getTrackedFields(SObject record) {
+        return new List<String>{
+            'DMT_Product_Area__c', 'DMT_Capital_Action__c', 'Name',
+            'DMT_Tenor__c', 'DMT_CurrencyText__c', 'DMT_CUR_Notional_Amount__c',
+            'DMT_GlobalBanker__c',
+            'DMT_branch_id_c__c', 'DMT_Entity__c', 'Entific__c', 'DMT_Booking_EFAN__c'
+        };
+    }
+
+    public Map<String, List<String>> getTrackedFieldsByObject(SObject record) {
+        return new Map<String, List<String>>{
+            'Opportunity' => getTrackedFields(record),
+            'DMT_Opportunity_Client__c' => new List<String>{
+                'DMT_Sector_Head_LKP__c', 'DMT_Industry__c', 'DMT_External_Rating_SP__c',
+                'DMT_External_Rating_Moodys__c', 'DMT_External_Rating_Fitch__c',
+                'g_upd_lmscl_internal_ratg_type__c', 'DMT_Scoring__c'
+            }
+        };
+    }
+
+    public List<DMT_ApprovalChangeStep_Helper.ChildSection> getChildSections(SObject record) {
+        return new List<DMT_ApprovalChangeStep_Helper.ChildSection>{
+            new DMT_ApprovalChangeStep_Helper.ChildSection(
+                'NBC Client', 'opportunityClient', 'DMT_Opportunity_Client__c',
+                'DMT_MDE_Opportunity__c', 'Id'
+            )
+        };
+    }
+
+    public String getCalloutCacheKey(SObject record) {
+        return record.Id;
+    }
+
+    public Map<String, Object> fetchLiveTrackedValues(SObject record) {
+        Map<String, Object> values = new Map<String, Object>();
+        Opportunity opp = [
+            SELECT AccountId, Account.DES_Client_Type__c, Account.DES_Main_Parent__c
+            FROM Opportunity
+            WHERE Id = :record.Id
+        ];
+
+        DES_Template__c toolkitTemplate = new DES_Template__c();
+        ComponentNBC_Controller.preloadToolkitInfo(opp, toolkitTemplate);
+        values.put('toolkitTri', toolkitTemplate.cstk_tri__c);
+        values.put('toolkitPositioning', toolkitTemplate.cstk_positioning__c);
+
+        Map<String, Object> summaryRow = DMT_NBC_ProfitabilityHelper.getOpportunitySummaryRow(DMT_ViewController.getFeatures(record.Id));
+        if (summaryRow != null) {
+            values.put('allInDb', summaryRow.get('allInDb'));
+            values.put('allInFb', summaryRow.get('allInFb'));
+        }
+
+        return values;
+    }
+
+    // ==========================================
+    // RENDER METHODS
+    // ==========================================
+
+    public String renderHtml(DMT_ViewController.LineDataWrapper data) {
+        if (data == null || data.oppClient.getPopulatedFieldsAsMap().isEmpty()) {
+            return '<div>Client data not provided</div>';
+        }
+
+        try {
+            if (Test.isRunningTest() && data.forceException) {
+                throw new AuraHandledException('Forced exception for test');
+            }
+
+            OppClientData vals = new OppClientData(data);
+
+            String L = 'color:#ffffff; font-size:8px; font-weight:bold; padding:2px 3px; vertical-align:middle; font-family:Arial, sans-serif; word-wrap:break-word; line-height:1.1;';
+            String V = 'background-color:#ffffff; color:#004481; font-size:8px; padding:2px 3px; vertical-align:middle; border:1px solid #004481; font-family:Arial, sans-serif; word-wrap:break-word; line-height:1.1;';
+            String E = 'border:none; background-color:transparent; padding:0;';
+
+            return renderGTBLocalHtml(vals, L, V, E);
+
+        } catch (Exception e) {
+            System.debug('Error in DMT_NBC_OppClientRenderer_GTB_Local renderHtml, ' + e.getMessage() + ' ' + e.getLineNumber());
+            return '<div>Error: ' + e.getMessage() + ' - ' + e.getLineNumber() + '</div>';
+        }
+    }
+
+    // ==========================================
+    // GTB LOCAL RENDER
+    // ==========================================
+
+    private String renderGTBLocalHtml(OppClientData vals, String L, String V, String E) {
+
+        String h = '<div style="background-color:#004481; padding:6px; width:100%; box-sizing:border-box; page-break-inside:avoid; margin-bottom:15px;">';
+
+        h += '<table style="width:97%; border-collapse:collapse; table-layout:fixed;">'
+           + '<colgroup>'
+           + '<col style="width:15%;">'
+           + '<col style="width:15%;">'
+           + '<col style="width:15%;">'
+           + '<col style="width:15%;">'
+           + '<col style="width:2%;">'
+           + '<col style="width:20%;">'
+           + '<col style="width:15%;">'
+           + '</colgroup>';
+
+        h += '<tr>'
+           + '<td style="' + L + '">Group / Client</td>'
+           + '<td colspan="3" style="' + V + '">' + vals.clientGroup + '</td>'
+           + '<td style="' + E + '"></td>'
+           + '<td style="' + L + '">Internal rating / Scoring</td>'
+           + '<td style="' + V + '">' + vals.internalRatingScoringHtml + '</td>'
+           + '</tr>';
+
+        h += '<tr>'
+           + '<td style="' + L + '">Type of Deal:</td>'
+           + '<td colspan="3" style="' + V + '">' + vals.typeOfDealHtml + '</td>'
+           + '<td style="' + E + '"></td>'
+           + '<td style="' + L + '">External rating(S&P/Moody\'s/Fitch)</td>'
+           + '<td style="' + V + '">' + vals.externalRating + '</td>'
+           + '</tr>';
+
+        h += '<tr>'
+           + '<td style="' + L + '">Booking</td>'
+           + '<td colspan="3" style="' + V + '">' + vals.bookingHtml + '</td>'
+           + '<td style="' + E + '"></td>'
+           + '<td style="' + L + '">TRI</td>'
+           + '<td style="' + V + '">' + vals.triHtml + '</td>'
+           + '</tr>';
+
+        h += '<tr>'
+           + '<td style="' + L + '">Product Area</td>'
+           + '<td colspan="3" style="' + V + '">' + vals.productArea + '</td>'
+           + '<td style="' + E + '"></td>'
+           + '<td colspan="2" style="' + E + '"></td>'
+           + '</tr>';
+
+        h += '<tr><td colspan="7" style="height:6px;"></td></tr>';
+
+        h += '<tr>'
+           + '<td style="' + L + '">Tenor</td>'
+           + '<td style="' + L + '">Currency</td>'
+           + '<td style="' + E + '"></td>'
+           + '<td style="' + L + '">BBVA Commit. Mn</td>'
+           + '<td colspan="2" style="' + L + '">All in: Drawn | Undrawn</td>'
+           + '<td style="' + L + '">Capital Action</td>'
+           + '</tr>';
+
+        h += '<tr>'
+           + '<td style="' + V + '">' + vals.tenorHtml + '</td>'
+           + '<td style="' + V + '">' + vals.currencyCodeHtml + '</td>'
+           + '<td style="' + E + '"></td>'
+           + '<td style="' + V + '">' + vals.bbvaCommitHtml + '</td>'
+           + '<td colspan="2" style="' + V + '">' + vals.allInDrawnHtml + '</td>'
+           + '<td style="' + V + '">' + vals.capitalActionHtml + '</td>'
+           + '</tr>';
+
+        h += '<tr><td colspan="7" style="height:6px;"></td></tr>';
+
+        h += '<tr>'
+           + '<td style="' + L + '">Banker</td>'
+           + '<td colspan="3" style="' + V + '">' + vals.bankerNameHtml + '</td>'
+           + '<td style="' + E + '"></td>'
+           + '</tr>';
+
+        h += '<tr>'
+           + '<td style="' + L + '">Sector Head</td>'
+           + '<td style="' + V + '">' + vals.sectorHeadLbl + '</td>'
+           + '<td style="' + E + '"></td>'
+           + '<td style="' + E + '"></td>'
+           + '<td style="' + E + '"></td>'
+           + '</tr>';
+
+        h += '<tr>'
+           + '<td style="' + L + '">Industry</td>'
+           + '<td colspan="3" style="' + V + '">' + vals.industryLbl + '</td>'
+           + '<td style="' + E + '"></td>'
+           + '</tr>';
+
+        h += '</table></div>';
+        return h;
+    }
+}

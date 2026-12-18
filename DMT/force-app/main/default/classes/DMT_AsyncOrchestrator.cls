@@ -8,6 +8,23 @@ public with sharing class DMT_AsyncOrchestrator {
     // The "Shopping Cart" for all async work in this transaction
     public static List<DMT_AsyncPayload> payloadBuffer = new List<DMT_AsyncPayload>();
 
+    // Changes been made for CIBGLOBALD-4965 - Keep nested snapshot operations from flushing before their callouts finish.
+    private static Integer flushDeferralDepth = 0;
+
+    // Changes been made for CIBGLOBALD-4965 - Pair each deferral with resumeFlush in a finally block.
+    public static void deferFlush() {
+        flushDeferralDepth++;
+    }
+
+    // Changes been made for CIBGLOBALD-4965 - Flush retained payloads only when the outermost operation has finished.
+    public static void resumeFlush() {
+        if (flushDeferralDepth == 0) {
+            throw new IllegalArgumentException('Cannot resume async flushing without an active deferral.');
+        }
+        flushDeferralDepth--;
+        flush();
+    }
+
     /**
      * @description Adds a payload to the buffer. Call this from any logic method.
      */
@@ -21,6 +38,10 @@ public with sharing class DMT_AsyncOrchestrator {
      * @description Fires the async engine. Call this ONCE at the end of the Trigger (After context).
      */
     public static void flush() {
+        // Changes been made for CIBGLOBALD-4965 - Preserve buffered work without enqueueing jobs before snapshot callouts.
+        if (flushDeferralDepth > 0) {
+            return;
+        }
         if (payloadBuffer == null || payloadBuffer.isEmpty()) {
             return;
         }
